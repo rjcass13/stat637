@@ -1,0 +1,224 @@
+%\documentclass[twocolumn]{article}\
+\documentclass{article}
+\usepackage{amsmath, amssymb, cancel, mathtools, bm}
+\usepackage[left=.5in, right=.5in, top=1in, bottom=1in]{geometry}
+\usepackage[most]{tcolorbox}
+\usepackage[skip=1em,indent=0pt]{parskip}
+\setlength{\parindent}{0pt}
+\newcommand{\svec}[1]{\underset{\sim}{\bm{#1}}} % Vector symbol (tilde under vector)
+\DeclareMathOperator{\EX}{\mathbb{E}} % Expected Value symbol
+\DeclareMathOperator{\ext}{\EX_{\theta}} % Expected Value symbol
+\DeclareMathOperator{\vart}{Var_{\theta}} % Expected Value symbol
+\newcommand{\indep}{\perp\!\!\!\!\perp} % Independence symbol
+\newcommand{\real}{\mathbb{R}} % Simplified 'Reals' indicator
+\newcommand{\pto}{\overset{P}{\to}}
+\newcommand{\asto}{\overset{a.s.}{\to}}
+\newcommand{\rthto}{\overset{L^r}{\to}}
+\newcommand{\dto}{\overset{D}{\to}}
+\newcommand{\xtb}{x^{\top}\svec{\beta}}
+\newcommand{\xitb}{x_i^{\top}\svec{\beta}}
+% Force all aggregate symbols to always put values above/below
+\let\Oldint=\int
+\let\Oldsum=\sum
+\let\Oldprod=\prod
+\let\Oldbigcup=\bigcup
+\let\Oldbigcap=\bigcap
+\let\Oldlim=\lim
+\renewcommand{\int}{\Oldint\limits} 
+\renewcommand{\sum}{\Oldsum\limits} 
+\renewcommand{\prod}{\Oldprod\limits} 
+\renewcommand{\bigcup}{\Oldbigcup\limits} 
+\renewcommand{\bigcap}{\Oldbigcap\limits} 
+\renewcommand{\lim}{\Oldlim\limits} 
+\newcommand{\infint}{\int_{-\infty}^{\infty}}
+\newcommand{\iiddist}{\overset{\mathrm{iid}}{\sim}}
+\newcommand{\inddist}{\overset{\mathrm{ind}}{\sim}}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\boldred}[1]{\textbf{\textcolor{red}{#1}}}
+\usepackage[linktoc=all]{hyperref}
+
+
+
+\begin{document}
+
+\section{Log Linear Models}
+
+Assume binary outcome with only factor level covariates (variables $X1 and X2$ with I and J levels). $\EX[Y_{ij}] = \mu_{ij} = n x_{ij}$ (where $x_{ij}$ is the proportion in the contigency table). Primarily useful for relationships among > 2 categorical response variables. 
+
+Two Covariates: 
+
+Independent Model: $ln(\mu_{ij}) = ln(n) + ln(\pi_{i\cdot}) + ln(\pi_{\cdot j}) = \lambda + \lambda_i^{x_1} + \lambda_j^{x_2}$
+
+Interpretation: Log odds of level 2 vs level 1 of binary var: $ln(\frac{\pi}{1-\pi}) = ln(\frac{\mu_{i2}}{\mu_{i1}}) = ln(\mu_{i2}) - ln(\mu_{i1}) = \lambda + \lambda_i^{x_1} + \lambda_2^{x_2} - (\lambda + \lambda_i^{x_1} + \lambda_1^{x_2}) = \lambda_2^{x_2} - \lambda_1^{x_2} \implies logit(\pi) = \beta_0$
+
+Does not depend on $i$ (no interaction)
+
+Saturated Model: $ln(\mu_{ij}) = ln(n) + ln(\pi_{i\cdot}) + ln(\pi_{\cdot j}) = \lambda + \lambda_i^{x_1} + \lambda_j^{x_2} + \lambda_{ij}^{x_1x_2}$
+
+Interpretation: Log odds of level 2 vs level 1 of binary var: $ln(\frac{\pi}{1-\pi}) = \lambda + \lambda_i^{x_1} + \lambda_2^{x_2} + \lambda_{i2}^{x_1x_2} - (\lambda + \lambda_i^{x_1} + \lambda_1^{x_2} + \lambda_{i1}^{x_1x_2}) = (\lambda_2^{x_2} - \lambda_1^{x_2}) + (\lambda_{i2}^{x_1x_2} - \lambda_{i1}^{x_1x_2}) \implies logit(\pi) = \beta_0 = \beta_i$
+
+Minimal Model: $ln(\mu_{ij}) = \lambda$
+
+Test for independence by seeing if $\lambda_{ij}^{x_1x_2}$ is significant.
+
+Odds Ratio: $\frac{\mu_{11}/\mu_{12}}{\mu_{21}/\mu_{22}} = \frac{\mu_{11}/\mu_{21}}{\mu_{12}/\mu_{22}} \implies ln(OR) = ln(\mu_{11}) + ln(\mu_{22}) - ln(\mu_{12}) - ln(\mu_{21}) = \lambda_{11}^{x_1x_2} + \lambda_{22}^{x_1x_2} - \lambda_{12}^{x_1x_2} - \lambda_{21}^{x_1x_2}$
+
+If $\lambda_{ij}^{x_1x_2} = 0 \implies ln(OR) = 0 \implies OR = 1$ thus $X1$ and $X2$ are Independent
+
+\section{Poisson Regression}
+
+$Y_i \sim Pois(\mu_i)$
+
+$ln(\mu_i) = X_i\beta$
+
+Offset: converts the $\mu_i$ to a 'rate'
+
+$ln(\mu_i) = X_i\beta + ln(Offset_i) \implies ln(\frac{\mu_i}{Offset_i}) = X_i\beta$
+
+Example code: \begin{verbatim} mod2 <- glm(COMP~SSNYR+Player, offset=log(ATT), data=qb, family=poisson) \end{verbatim}
+
+Interpretation, no offset:
+
+For a one unit increase in $X_1$, the log-expected number of VALUE increases by $\beta_1$. Thus the expected number of VALUE increases by a factor of $e^\beta_1$.
+
+Intepretation, with offset: 
+
+For a one unit increase in $X_1$, the log-expected rate of VALUE per OFFSET increases by $\beta_1$. Thus the expected rate of VALUE per OFFSET increases by a factor of $e^\beta_1$.
+
+\section{Overdispersion}
+
+More variance than what the model accounts for. Underestimate standard errors, we reject $H_0$ too often. 
+
+Examples: 
+
+Binomial: $Y_i \sim Bin(m_i, \pi_i): \EX[Y_i] = m_i\pi_i = \mu_i: Var(Y_i) > m_i\pi_i(1-\pi_i) = \frac{\mu_i(m_i - \mu_i)}{m_i}$
+
+Poisson: $Y_i \sim Pois(\mu_i): \EX[Y_i] = \mu_i: Var(Y_i) > \mu_i$
+
+Ways to identify: Very large residuals (ie. stand resids should be $\sim$ -3 to 3)
+
+\subsection{Quasi-Likelihoods}: Introduce a $\phi > 0$
+
+Poisson: $Var(Y_i) = \phi \EX[Y_i]$
+
+Binomial: $Var(Y_i) = \phi m_i\pi_i(1-\pi_i)$
+
+Suggested estimator: $\hat{phi} = \frac{X^2}{n-k}$ where $X^2 = \sum_{i=1}^n (r_P)^2_i$ where $(r_P)_i$ is the ith Pearson Residual $(r_P)_i = \frac{Y_i - \hat{\mu}_i}{\sqrt{Var(\hat{\mu}_i)}}$
+
+If Pearson Resids appox Normal, then $\hat{phi} \sim \phi \frac{\chi^2_{n-k}}{n-k}$. This is true when fitting correct model, ie. $\hat{\mu}_i \approx \mu_i$
+
+Test for Over-dispersion: $H_0: \phi = 1, H_1: \phi > 1$. Under $H_0: \hat{\phi} = 1 \frac{\chi^2_{n-k}}{n-k}$
+
+With overdispersion: $\hat{\beta} \sim N(\beta, \phi (X'WX)^{-1}) \implies TestStat = \frac{\hat{\beta}_j}{\sqrt{\phi}SE(\hat{\beta}_j)}$
+
+Analysis of Deviance: Can perform same as previously, but must assume $\phi$ is the same in both models. Use $\phi$ from the larger model. Gives the same $F \sim F(k-q, n-k)$ F-test
+
+\subsection{Binomial Overdispersion}
+
+Clustering
+
+If the over-dispersion comes from different variances in 'clusters' in the data, group them by cluster. 
+
+$c$ individuals in $l$ clusters, observe $m = cl$ individuals, $Z_j \sim Bin(c, \pi_j)$ is num. successes in cluster $j$, $\EX[\pi_j] = \pi, Var(\pi_j) = \tau^2 \pi(1-\pi)$. Observe $Y = \sum_{j=1}^l Z_j$
+
+$\implies \EX[Y] = m\pi, Var(Y) = m\pi(1-\pi)[1 + \tau^2(c-1)]$. If $j = 1$, there is 1 cluster and $Var(Y) = m\pi(1-\pi)$. Otherwise, $\tau^2$ inflates the variance. 
+
+Parametric Model:
+
+Beta-Binomial: $Y \sim Bin(m, \pi), \pi \sim Beta(\alpha, \beta) \implies Y \sim BetaBin(m, \alpha, \beta)$
+
+$\EX[Y] = m\pi, Var(Y) = m\pi(1-\pi)[1 + \tau^2(m-1)], \pi = \frac{\alpha}{\alpha+\beta}, \tau^2 = \frac{1}{\alpha + \beta + 1}$
+
+Test for over-dispersion: $H_0: \tau^2 = 0, H_1: \tau^2 \neq 0$. Use a z-test on $\tau^2$.
+
+Can fit 2 ways: 
+
+1. Ignore true dispersion: fit quasi-binom using $\phi \approx [1 + \tau^2(m-1)]$ from the beta-binom. 
+
+2. Model Beta-Binom directly, transform $\pi_i$ using an appropriate link, model covariates on link space. Estimate params using ML. Note: aod::betabin gives a $\phi$ which is actually the $\tau^2$ in the model. 
+
+\subsection{Poisson Overdispersion}
+
+Clustering:
+
+Set of $Z_j$ where each $Z_j$ has mean $\EX[Z]$ and variance $Var(Z)$. $N$ has a $Pois(\lambda)$ independent of each $Z$. Observe $Y = \sum_{j=1}^N Z_j$
+
+$\EX[Y] = \lambda \EX[Z], Var(Y) = \lambda \EX[Z^2]$
+
+Note: If $\EX[Z] = 1 and \EX[Z^2] = \phi > 1$, this is the same as the quasi-poisson.
+
+Parametric Model: 
+
+Negative Binomial with $\pi = \frac{\beta}{\beta + 1}, r = \alpha$. In R, $r$ is called $\theta$
+
+$\mu_i = \EX[Y_i] = \frac{\theta(1-\pi_i)}{\pi_i}, Var(Y)\frac{\theta(1-\pi_i)}{\pi_i^2} = \frac{\mu_i}{\pi_i} = \mu_i + \frac{\mu_i^2}{\theta}$
+
+As $\theta \to \infty, \frac{\mu_i^2}{\theta} \to 0, \implies$ Poisson
+
+NO TEST FOR OVERDISPERSION since $\theta = \infty$ implies no overdispersion and we can't test $\theta = \infty$ vs. $\theta \neq \infty$
+
+$\theta$ decreases as you add more variables (ie. model accounts for more of the variability by nature)
+
+\section{Nominal}
+
+Nominal Logit Model: $ln(\frac{\hat{\pi}_{ij}}{\hat{\pi}_{i1}}) = x_{ij}' \hat{\beta}_j, j = 2, ..., J$. We have $J-1$ logit equations. 
+
+$\hat{\pi}_{ij} = \hat{\pi}_{i1}e^{x_{ij}' \hat{\beta}_j} \implies \hat{\pi}_{ij} = \frac{e^{x_{ij}' \hat{\beta}_j}}{1 + \sum_{r=2}^J e^{x_{ir}' \hat{\beta}_r}}$
+
+Change reference category: $ln(\frac{\hat{\pi}_{ij}}{\hat{\pi}_{i2}}) = ln(\frac{\hat{\pi}_{ij}}{\hat{\pi}_{i1}}) - ln(\frac{\hat{\pi}_{i2}}{\hat{\pi}_{i1}}) = ln(\hat{\pi}_{ij}) - ln(\hat{\pi}_{i1}) - ln(\hat{\pi}_{i2}) + ln(\hat{\pi}_{i1}) = ln(\frac{\hat{\pi}_{ij}}{\hat{\pi}_{i2}})$
+
+\section{Ordinal}
+
+\subsection{Cumulative Logit Model}
+
+$\frac{P(Y_i \le j)}{P(Y_i > j)} = \frac{\pi_{i1} + ... + \pi_{ij}}{\pi_{ij+1} + ... + \pi_{iJ}} \implies ln(\frac{\pi_{i1} + ... + \pi_{ij}}{\pi_{ij+1} + ... + \pi_{iJ}}) = x_{ij}'\beta_j$ for $j = 1, ..., J-1$
+
+Interpretation: 
+
+Example: $ln(\frac{\hat{\pi}_1}{\hat{\pi}_2 + ... + \hat{\pi}_k}) = \beta_{01} + \beta_{11} x_i$
+
+The log-odds of response value 1 increases by $\beta_{11}$ when $x_i$ increases by 1 unit (or if x is a 2-factor covariate, when it changes from base value to other value).
+
+We can do a deviance test for the proportional odds assumption: $H_0: \beta_{11} = \beta_{12} = ... = \beta_{1j}, H_1: $ at least 1 $\beta_{1j} \neq \beta_{1k}$ for $j \neq k$
+
+\subsection{Adjacent Category Logit Model}
+
+$ln(\frac{\pi_{ij}}{\pi_{ij+1}}) = x_{ij}'\beta_j$ for $j = 1, ..., J-1$
+
+If we apply the Porportional Odds Assumptions, each $j$ equation has the same $\beta$s, ie. $ln(\frac{\pi_{ij}}{\pi_{ij+1}}) = x_{ij}'\beta$. We can then use the same adjustment of base category to rebuild the nominal model. 
+
+Interpretation: 
+
+Example: $ln(\frac{\hat{\pi}_1}{\hat{\pi}_2}) = \beta_{01} + \beta_{11} x_i$
+
+The log-odds of response value 1 compared to response value 2 increases by $\beta_{11}$ when $x_i$ increases by 1 unit (or if x is a 2-factor covariate, when it changes from base value to other value).
+
+If the proportional odds holds here, we can get the ratio of response 1 to, say, response 5 by noting there are 4 categories in bewteen, so the change would be $4 \times \beta_{11}$
+
+\subsection{Continuation Ratio Logit Model}
+
+$w_{ij} = P(Y_i = j | Y_i \ge j) = \frac{P(Y_i = j, Y_i \ge j)}{P(Y_i \ge j)} = \frac{\pi_{ij}}{\pi_{ij} + \pi_{ij+1} + ... + \pi_{iJ}}$
+
+$logit(w_{ij}) = ln(\frac{w_{ij}}{1-w_{ij}}) = x_{ij}'\beta_j$ for $j = 1, ..., J-1$
+
+Interpretation: Odds of response $j$ given the response is at least category $j$. Odds of response $j$ relative to a response larger than $j$
+
+Example: $ln(\frac{\hat{\pi}_2}{\hat{\pi}_3 + ... + \hat{\pi}_k}) = \beta_{02} + \beta_{12} x_i$
+
+The log-odds of response value 2 given the response was at least level 2 increases by $\beta_{12}$ when $x_i$ increases by 1 unit (or if x is a 2-factor covariate, when it changes from base value to other value).
+
+Can also flip this to $w_{ij} = P(Y_i = j | Y_i \le j) = \frac{\pi_{i1}}{\pi_{i2}}, \frac{\pi_{i1} + \pi_{i2}}{\pi_{i3}}, ... $
+
+\subsection{Proportional Odds Assumption}
+
+Unique intercepts for each response level, but equivalent covariate effects. 
+
+$x_{ij}'\beta_j = {\beta_0}_j + \beta_1 x_{i1} + ... + \beta_k x_{ik}$
+
+Thus, the odds are proportional to each other (ie. $e^{LogOdds} = e^{{\beta_0}_j + \beta_1 x_{ij} + ...}$) which does not vary from the $x$s because those cancel out in the odds ratios. 
+
+In this setting, categories can be 'collapsed' (ie. combined) which will maintain the $\beta_1 ...$ values (though the intercepts may be changed)
+
+When doing testing on covariate significance via LRT or the such, be careful on how many new parameters there are. IF we introduce, say, an interaction between 2 2-level factors, that is 1 new parameter PER response level model, so if we have 5 response levels, that is 4 levels, so we have 4 new parameters. 
+
+\end{document}

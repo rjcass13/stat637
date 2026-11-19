@@ -1,0 +1,142 @@
+---
+title: "The GEE Ballot: Household Income"
+subtitle: "Stat 637 — GSS Panel (2010, 2012, 2014)"
+format:
+  revealjs:
+    theme: default
+    slide-number: true
+    smaller: true
+    scrollable: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+#| label: package-check
+#| eval: false
+# Check for required packages up front — install any that are missing.
+pkgs <- c("geepack", "tidyverse", "kableExtra", "knitr")
+missing <- pkgs[!vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing) == 0) {
+  cat("All required packages are installed. You're all set.")
+} else {
+  cat("Missing packages:", paste(missing, collapse = ", "), "\n")
+  cat("Install them with:\n")
+  cat(paste0("install.packages(c(", paste0('"', missing, '"', collapse = ", "), "))"))
+}
+```
+
+```{r}
+#| label: setup
+library(geepack)
+library(tidyverse)
+if (file.exists("gsspanel10.Rdata")) {
+  load("gsspanel10.Rdata")
+} else {
+  load(url("https://byu.box.com/shared/static/q76h0adlsxaage90fsdyg21sjhlws8ab.rdata"))
+}
+dat2$age2 <- dat2$age^2
+
+# Presentation-quality coefficient table for a geeglm fit.
+# Usage: model_table(your_model)  -- that's it.
+model_table <- function(mod, digits = 3, drop_intercept = TRUE) {
+  est <- coef(mod)
+  se  <- setNames(sqrt(diag(mod$geese$vbeta)), names(est))
+  z   <- est / se
+  p   <- 2 * pnorm(-abs(z))
+  out <- data.frame(
+    Coefficient = names(est),
+    Estimate    = round(est, digits),
+    `exp(beta)` = round(exp(est), digits),
+    `95% CI`    = sprintf("(%.*f, %.*f)", digits, exp(est - 1.96 * se), digits, exp(est + 1.96 * se)),
+    `Coef SE` = round(se, digits),
+    `p-value`   = round(p, digits),
+    check.names = FALSE
+  )
+  if (drop_intercept) out <- out[-1, ]
+  row.names(out) <- NULL
+  knitr::kable(out, digits = digits) |>
+    kableExtra::kable_styling(
+      bootstrap_options = c("striped", "hover", "condensed"),
+      full_width = FALSE, font_size = 16, position = "left"
+    )
+}
+```
+
+## Slide 1: Our Chosen Covariates
+
+Full Model: full_model <- geeglm(income~age+age2+attend+bs+earnrs*marital+male+democrat, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+
+```{r}
+#| label: covariates
+suppressPackageStartupMessages(library(knitr))
+full_model <- geeglm(income~age+age2+attend+bs+earnrs*marital+male+democrat, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+no_marital_int <- geeglm(income~age+age2+attend+bs+earnrs+marital+male+democrat, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+no_marital <- geeglm(income~age+age2+attend+bs+earnrs+male+democrat, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+no_attend <- geeglm(income~age+age2+bs+earnrs*marital+male+democrat, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+# Now all also removing attend
+no_bs <- geeglm(income~age+age2+earnrs*marital+male+democrat, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+no_dem <- geeglm(income~age+age2+bs+earnrs*marital+male, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+
+anova_no_int <- anova(full_model, no_marital_int)
+anova_no_marital <- anova(full_model, no_marital)
+anova_no_attend <- anova(full_model, no_attend) # No need attend
+anova_no_bs <- anova(no_attend, no_bs) 
+anova_no_dem <- anova(no_attend, no_dem) # No need Democrat
+
+cov_tab <- data.frame(
+  Variable = c('Marital Interaction', 'Marital', 'Attend', 'BS', 'Democrat'), 
+  ANOVA = c(anova_no_int$'P(>|Chi|)', anova_no_marital$'P(>|Chi|)', anova_no_attend$'P(>|Chi|)', anova_no_bs$'P(>|Chi|)', anova_no_dem$'P(>|Chi|)'))
+
+kable(cov_tab)
+
+final_covs <- income~age+age2+bs+earnrs*marital+male
+```
+
+Chosen Covariates: 
+
+* age, age2, bs, earnrs*marital, male
+
+## Slide 2: Our Correlation Structure
+
+**Our structure:** Unstructured
+
+```{r}
+#| label: structure
+library(MESS)
+
+mod_exch <- geeglm(final_covs, data=dat2, id=firstid, family=poisson, corstr="exchangeable")
+mod_ar1 <- geeglm(final_covs, data=dat2, id=firstid, family=poisson, corstr="ar1")
+mod_unst <- geeglm(final_covs, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+
+mod_tab <- data.frame(
+  Model = c('Exchangeable', 'AR1', 'Unstr'), 
+  QIC = c(QIC(mod_exch)[1], QIC(mod_ar1)[1], QIC(mod_unst)[1]))
+
+kable(mod_tab)
+```
+
+Chosen Model: 
+
+mod_unst <- geeglm(income~age+age2+bs+earnrs*marital+male, data=dat2, id=firstid, family=poisson, corstr="unstructured")
+
+## Slide 3: Our Justification
+
+**Why these covariates:**
+
+Variable selection starting on Ustructured
+
+**Why this correlation structure:** 
+
+Lowest QIC value
+
+**Our strongest piece of evidence:** 
+
+QIC structure
+
+**Where our model is weakest (we'll concede this up front):** 
+
+It's purely based on packages and metrics we happened to find in 20 minutes. Worth revisiting the idea of parsimony for the covariance structures. Did not consider coefficient values at all/whether the model 'makes sense'.
+

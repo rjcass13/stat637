@@ -1,0 +1,59 @@
+---
+title: "HW5.3"
+author: "RJ Cass"
+format: 
+  beamer:
+    theme: Madrid
+    color-theme: dolphin
+    aspectratio: 169
+execute:
+  echo: false
+---
+
+# Intro
+
+## Introduction
+
+We wanted to understand the relationship between various store factors and their impact on the number of customer purchasing per total revenue from that store. 
+
+We fit a Poisson model and use that model to answer relevant questions from leadership
+
+# Coupons
+
+## Coupon Summary
+
+We looked at which coupons appear to have the biggest impact on customer counts. 
+
+Most coupons have an increasing effect (as quantity of coupons increases, the customer counts increases). 2 exceptions:
+
+- Grocery and Fish
+
+The strongest coupon effects come from Promotion coupons and Deli coupons
+
+There is uncertainty in the specific values of the effects, but all effects are significantly in their estimated 'direction'
+
+# Model
+
+## Model Summary
+
+We fit a poisson model. We used the following explanatory variables:
+
+- Department sales for Grocery/Food, Heatlh/Beauty, Pharmacy, Tech, Jewelry, and Promotions
+
+- All available corresponding coupons in the above departments
+
+- Interactions between coupons and department sales
+
+- The annual week number
+
+The model follows this approximate mode: $log(CustCoun/tot) = DepartmentSales + CouponEffects + Sales*CouponEffects + WeekNumber$
+
+This model does capture a lot of the behavior of the data, but not all of it. Through cross-validation the model resulted in an average RMSE of ~237 (about 1/3 the standard deviation from the dataset)
+
+# Conclusions
+
+## Suggestions
+
+The camera and Jewelry departments had the strongest positive relationship between sales and customer count. We suggest investing in getting more people into those departments. 
+
+A word of caution: all data provided from the model are subject to uncertainty. While the point estimates can give an idea of the 'direction' of the effect, the magnitude itself is subject to error and should not be taken as fact. 

@@ -1,0 +1,133 @@
+---
+title: "HW6.6"
+author: "RJ Cass"
+format: 
+  pdf:
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=20mm
+      - right=20mm
+execute:
+  echo: false
+---
+
+```{r init}
+suppressPackageStartupMessages(library('aod'))
+suppressPackageStartupMessages(library('MASS'))
+suppressPackageStartupMessages(library('knitr'))
+dt <- dja
+```
+
+# 1
+
+```{r q1}
+q1_mod <- glm(cbind(y, n - y) ~ group, family = quasibinomial, data = dt)
+q1_disp <- round(summary(q1_mod)$dispersion, 3)
+q1_df <- df.residual(q1_mod)
+q1_pearson <- q1_disp * q1_df
+q1_disp_p <- round(pchisq(q1_pearson, q1_df, lower.tail = FALSE), 3)
+
+q1_est <- round(summary(q1_mod)$coefficients[2,1], 3)
+q1_p <- round(summary(q1_mod)$coefficients[2,4], 5)
+```
+
+### (a)
+
+We got a dispersion estimate of `r q1_disp` with a p-value of `r q1_disp_p`, indicating significance. It increases the variance of the $Y_i$s as $Y_i$ increases.
+
+### (b)
+
+We got an estimate of the effect of the group to be `r q1_est` with a p-value of `r q1_p`. This is a comparison of the treatment versus the control, so it states that switching from the control group to the treatment group changes the log-odds of a sheep dying by `r q1_est`. Assuming that the treatment is something meant to prevent deaths, then yes, this would indicate that it works. 
+
+# 2
+
+```{r q2}
+q2_mod <- suppressWarnings(betabin(cbind(y, n - y) ~ group, ~1, link = "logit", data = dt))
+test <- summary(q2_mod)
+q2_tau2 <- q2_mod@random.param[1]
+q2_disp <- round(mean(1 + (dt$n - 1) * q2_tau2), 3)
+q2_df <- df.residual(q2_mod)
+q2_pearson <- q1_disp * q1_df
+q2_disp_p <- round(pchisq(q1_pearson, q1_df, lower.tail = FALSE), 3)
+
+q2_est <- round(q2_mod@fixed.param[2], 3)
+q2_p <- round(summary(q2_mod)@Coef[2,4], 5)
+```
+
+### (a)
+
+Because the sample size is not the same for each grouping, we calculated a mean estimate for the dispersion estimate of `r q2_disp` with a p-value of `r q2_disp_p`, indicating significance. It increases the variance of the $Y_i$s as $Y_i$ increases.
+
+### (b)
+
+We got an estimate of the effect of the group to be `r q2_est` with a p-value of `r q2_p`. This is a comparison of the treatment versus the control, so it states that switching from the control group to the treatment group changes the log-odds of a sheep dying by `r q2_est`. Assuming that the treatment is something meant to prevent deaths, then yes, this would indicate that it works. 
+
+# 3
+
+```{r q3}
+q3_mod <- glm(y ~ group, offset = log(trisk), family = quasipoisson, data = dt)
+q3_disp <- round(summary(q3_mod)$dispersion, 3)
+q3_df <- df.residual(q3_mod)
+q3_pearson <- q3_disp * q3_df
+q3_disp_p <- round(pchisq(q3_pearson, q3_df, lower.tail = FALSE), 3)
+
+q3_est <- round(summary(q3_mod)$coefficients[2,1], 3)
+q3_p <- round(summary(q3_mod)$coefficients[2,4], 5)
+```
+
+### (a)
+
+We got a dispersion estimate of `r q3_disp` with a p-value of `r q3_disp_p`, indicating significance. It increases the variance of the $Y_i$s as $Y_i$ increases.
+
+### (b)
+
+We got an estimate of the effect of the group to be `r q3_est` with a p-value of `r q3_p` indicating significance. This is a comparison of the RATE under treatment versus control, so it states that switching from the control group to the treatment group changes the rate of sheep dying by a factor of $e^{est}$ = `r exp(q3_est)`. Assuming that the treatment is something meant to prevent deaths, then yes, this would indicate that it works. 
+
+# 4
+
+```{r q4}
+q4_mod <- glm.nb(y ~ group + offset(log(trisk)), data = dt)
+q4_disp <- round(summary(q4_mod)$dispersion, 3)
+q4_df <- df.residual(q4_mod)
+q4_pearson <- q4_disp * q4_df
+q4_disp_p <- round(pchisq(q4_pearson, q4_df, lower.tail = FALSE), 3)
+
+q4_est <- round(summary(q4_mod)$coefficients[2,1], 3)
+q4_p <- round(summary(q4_mod)$coefficients[2,4], 5)
+```
+
+### (a)
+
+We got a dispersion estimate of `r q4_disp` with a p-value of `r q4_disp_p`, indicating it is not significant. It does not change the variance of the $Y_i$s as $Y_i$ increases.
+
+### (b)
+
+We got an estimate of the effect of the group to be `r q4_est` with a p-value of `r q4_p` indicating significance. This is a comparison of the RATE under treatment versus control, so it states that switching from the control group to the treatment group changes the rate of sheep dying by a factor of $e^{est}$ = `r exp(q4_est)`. Assuming that the treatment is something meant to prevent deaths, then yes, this would indicate that it works. 
+
+# 5 
+
+```{r q5}
+tab <- data.frame(
+    Model = c("Quasi-Binomial", "Beta-Binomial", "Quasi-Poisson", "Negative Binomial"),
+    Overdispersion = c(q1_disp, q2_disp, q3_disp, q4_disp)
+)
+
+kable(tab)
+```
+
+Reviewing the setups of each model, I think I prefer the Negative Binomial. All of the models indicated significance for the effect of group, so there's really nothing to compare there. The estimates from models 1 & 2 are comparable, and the estimates for 3&4 are comparable, no big differences. It has an overdispersion of effectively 1 which is great. It does use the offset which makes the model more complicated. However, it makes the interpretation pretty straightforward after doign $e^{est}$ because we are then looking at factors of change between the levels, as oppposed to something like the log-odds. The Negative-Binomial is also a distribution that naturally handles increasing variance with increasing response, so it makes sense to fit. 
+
+# 6
+
+I suggest to continute using the treatment. Upon examining the data we found that as the number of deaths increased for a group, so did the variability in the number of deaths (this is overdispersion). If not accounted for, our estimated effect intervals will not be correct (too small) and we may think things are significant when they are not. Because of this we suggest fitting the data using a Negative Binomial model (this is a model similar to the Poisson which models counts, but the variance increases as the count increases). We also suggest modeling this as a rate of deaths by dividing the repsonse by the log(Trisk). We fit this model and indicated that yes, the treatment does result in a significant improvement of rate of sheep deaths (decreasing rate). 
+
+{{< pagebreak >}}
+
+# Appendix: Code
+
+```{r}
+#| echo: true
+#| eval: false
+#| ref.label: !expr knitr::all_labels()
+```

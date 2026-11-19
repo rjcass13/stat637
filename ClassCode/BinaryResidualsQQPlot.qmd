@@ -1,0 +1,78 @@
+---
+title: "QQ-plots of residuals for binary data (Midterm, Question 3)"
+---
+
+## AI Statement
+
+I prompted Positron Assistant using GLM 5.3 Flash with an outline for this file. It generated this document. I went through line-by-line editing and clarifying. Total cost: $0.03. 
+
+# Part (a): Why the QQ-plot is uninformative
+
+Simulate a *correctly specified* logistic regression with $n = 500$ single binary trials and fit the model:
+
+```{r}
+set.seed(7291)
+n <- 500
+x <- runif(n)
+pi.true <- plogis(-1 + 2 * x)
+y <- rbinom(n, 1, pi.true)
+mod <- glm(y ~ x, family = binomial)
+```
+
+Because each $y_i$ can only be 0 or 1, each deviance residual can take only two values:
+$r_{D,i} = -\sqrt{-2\log(1 - \hat{\pi}_i)}$ when $y_i = 0$, and
+$r_{D,i} = +\sqrt{-2\log(\hat{\pi}_i)}$ when $y_i = 1$.
+The residuals are therefore restricted to two curves, no matter how large $n$ gets: an asymptotic normal distribution never applies.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 4
+res <- data.frame(y = y, pihat = fitted(mod),
+                  rD = residuals(mod, type = "deviance"))
+par(mfrow = c(1, 2), mar = c(4.5, 4.5, 2, 1))
+plot(rD ~ pihat, data = res, col = ifelse(res$y == 1, "firebrick", "gray40"),
+     pch = 19, xlab = expression(hat(pi)[i]),
+     ylab = "Deviance residual")
+qqnorm(res$rD, pch = 19, col = "gray40", main = "")
+qqline(res$rD, col = "firebrick", lwd = 2)
+```
+
+Every observation falls on one of the two curves above (gray: $y_i = 0$; red: $y_i = 1$), so the QQ-plot looks like this even though the model is exactly right. The plot cannot tell a good model from a bad one.
+
+Below is the half-normal QQ-plot that `glm()` produces with `plot(mod, which = 2)` (absolute value of standardized deviance residuals):
+
+```{r}
+#| fig-width: 5
+#| fig-height: 4.5
+plot(mod, which = 2)
+```
+
+# Part (b): A fix --- bin observations with similar covariate values
+
+Group observations into bins of similar $x$ values, treat each bin's count of successes as a binomial response, and refit:
+
+```{r}
+#| fig-width: 5.5
+#| fig-height: 4.5
+brks <- seq(0, 1, length = 21)  # 20 bins, ~25 obs each
+bin <- cut(x, brks, include.lowest = TRUE)
+grp <- data.frame(
+  x    = (head(brks, -1) + tail(brks, -1)) / 2,  # bin midpoint
+  m    = as.numeric(table(bin)),
+  succ = as.numeric(tapply(y, bin, sum))
+)
+mod.grp <- glm(cbind(succ, m - succ) ~ x, family = binomial, data = grp)
+
+rD.grp <- residuals(mod.grp, type = "deviance")
+qqnorm(rD.grp, pch = 19, col = "gray40", main = "")
+qqline(rD.grp, col = "firebrick", lwd = 2)
+```
+
+Now each residual is a *group* deviance residual. With large counts per group ($m_i \approx 25$), these residuals are approximately standard normal, and the QQ-plot becomes informative: it hugs the line here because the simulated model is correct. (Randomized quantile residuals are another option for ungrouped binary data.)
+
+Half-normal QQ-plot:
+```{r}
+#| fig-width: 5
+#| fig-height: 4.5
+plot(mod.grp, which = 2)
+```

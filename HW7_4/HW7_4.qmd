@@ -1,0 +1,300 @@
+---
+title: "HW7.4"
+author: "RJ Cass"
+format: 
+  pdf:
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=20mm
+      - right=20mm
+---
+
+```{r init}
+suppressPackageStartupMessages(library('VGAM'))
+suppressPackageStartupMessages(library('dplyr'))
+suppressPackageStartupMessages(library('tidyr'))
+```
+
+# 1
+
+In these cases I will assume that Criminal Law (L) is the 'base category', Civil Procedure (P) is the first comparison category, and Contracts (T) is the second comparison category. 
+
+### (a)
+
+The coefficients for $\beta_{11}$ (.202) and $\beta_{12}$ (.116) represent, for a 1 unit increase in the words per minute, the change in log-odds of being in that category versus the base category. In this case, as the words per minute increases by 1, the log-odds of being in Class (P) compared to Class (L) increases by .202.
+
+### (b)
+
+Assuming $\hat{\pi}_{i1}$ corresponds to the base category of (L):
+
+$$
+\begin{aligned}
+& log(\frac{\hat{\pi}_{i1}}{\hat{\pi}_{i2}}) \\
+&= log(\frac{\hat{\pi}_{i1}}{\hat{\pi}_{i3}}) - log(\frac{\hat{\pi}_{i2}}{\hat{\pi}_{i3}}) \\
+&= (\beta_{01} - \beta_{02}) + (\beta_{11} - \beta_{12})x_i \\
+&= (-2.94 - -1.589) + (.202 - .116) x_i \\
+&= -1.351 + .086 x_i
+\end{aligned}
+$$
+
+### (c)
+
+Because word per minute is 0 in this case, we only care about the intercepts. In this case we have $\beta_{01} = -2.94$ and $\beta_{02} = -1.59$. These are in reference to the base category L ($\hat{\pi}_3$), meaning that it is less likely that someone is in group 2 versus group 3, and much less likely to be in group 1 compared to group 3, meaning $\hat{\pi}_1 < \hat{\pi}_2 < \hat{\pi}_3$
+
+### (d)
+
+```{r q1_d}
+est <- .202
+lwr <- round(est - 1.96*.0105, 3)
+upr <- round(est + 1.96*.0105, 3)
+```
+
+Looking at $\beta_{11}$ (the slope of words per minute between classes L and P), we get an interval of (`r lwr`, `r upr`). This means that, as words per minute increases by 1 unit, the odds of being in category P versus L changes by a factor of anything from `r lwr` to `r upr`. 
+
+# 2
+
+Assuming that the Y = 1 corresponds to the 'Very Liberal' up to Y = 5 for 'Very Conservative', we effectively have the following: $\frac{P(Y = \text{Very Liberal})}{P(Y != \text{Very Liberal})}$
+
+Thus, $\hat{\beta}_1 = .975$ implies that switching from Republican to Democrat (switching x from 0 to 1) increases the log-odds of identifying as 'Very Liberal' increases by .975.
+
+For Republican: 
+
+```{r q2_rep}
+beta_01 <- -2.469
+rep_pi_1 <- round(exp(beta_01)/(1+ exp(beta_01)), 3)
+```
+
+$$
+\begin{aligned}
+log(\frac{\pi_1}{\pi_2 + ... + \pi_5}) &= log(\frac{\pi_1}{1-\pi_1}) \\
+&= \hat{\beta}_{01}  + \hat{\beta}_1 X \\ 
+& = -2.469 \\
+\implies \frac{\pi_1}{1-\pi_1} &= e^{-2.469} \\
+\implies \pi_1 &= e^{-2.469}-\pi_1 e^{-2.469} \\
+\implies \pi_1  + \pi_1 e^{-2.469} &= e^{-2.469} \\
+\implies \pi_1 &= \frac{e^{-2.469}}{1 + e^{-2.469}} \\
+\implies \pi_1 &= `r rep_pi_1`
+\end{aligned}
+$$
+
+
+For Democrat: 
+
+```{r q2_dem}
+beta_01 <- -2.469
+beta_1 <- .975
+dem_pi_1 <- round(exp(beta_01 + beta_1)/(1+ exp(beta_01 + beta_1)), 3)
+```
+
+
+$$
+\begin{aligned}
+log(\frac{\pi_1}{\pi_2 + ... + \pi_5}) &= log(\frac{\pi_1}{1-\pi_1}) \\
+&= \hat{\beta}_{01}  + \hat{\beta}_1 X \\ 
+&= -2.469 + .975 \\
+&= -1.494
+\implies \frac{\pi_1}{1-\pi_1} &= e^{-1.494} \\
+\implies \pi_1 &= e^{-1.494}-\pi_1 e^{-1.494} \\
+\implies \pi_1  + \pi_1 e^{-1.494} &= e^{-1.494} \\
+\implies \pi_1 &= \frac{e^{-1.494}}{1 + e^{-1.494}} \\
+\implies \pi_1 &= `r dem_pi_1`
+\end{aligned}
+$$
+
+
+# 3
+
+$\hat{\beta}_1 = .435$ in this case means that log of the odds ratio for adjacent categories increases when switching from Republican to democrat (ie. the log-odds of being in the lower category increase by .435).
+
+Given we are only provided with one $\hat{\beta}_1$ I conclude that we must be using the proportional odds assumption, such that the effect of the $\hat{\beta}_1$ is effectively 'compounded' which each level we change. In this case we are changing 4 levels (5-1), so the log of the odds ratio of being 'Very Liberal' vs. being 'Very Conserative' increases by $4*.435 = 1.74$ when changing from Republican to Democrat. 
+
+# 4
+
+### (a)
+
+```{r q4_a}
+q4_dt_a <- data.frame(
+    Gender = c(rep('Female', 4), rep('Male', 4)),
+    Income = rep(c('< 5k', '5k-15k', '15k-25k', '> 25k'), 2),
+    V1 = c(1, 2, 0, 0, 1, 0, 0, 0),
+    V2 = c(3, 3, 1, 2, 1, 3, 0, 1), 
+    V3 = c(11, 17, 8, 4, 2, 5, 7, 9), 
+    V4 = c(2, 3, 5, 2, 1, 1, 3, 6)
+)
+
+q4_dt_counts_a <- q4_dt_a %>%
+    pivot_longer(
+        cols = V1:V4,
+        names_to = "Response",
+        values_to = "Count"
+    ) %>%
+    mutate(
+        Response = recode(
+            Response,
+            V1 = "Dissatisfied",
+            V2 = "A Little Satisfied",
+            V3 = "Moderately Satisfied",
+            V4 = "Very Satisfied"
+        ),
+        Response = factor(
+            Response,
+            levels = c(
+                "Dissatisfied",
+                "A Little Satisfied",
+                "Moderately Satisfied",
+                "Very Satisfied"
+        ),
+        ordered = TRUE
+        ),
+        Income = factor(Income, 
+            levels = c("< 5k", "5k-15k", "15k-25k", "> 25k")),
+        Gender = factor(Gender, levels = c("Female", "Male"))
+    ) %>%
+    filter(Count > 0)
+
+q4_mod_a <- vglm(Response ~ Gender + Income, cumulative(parallel=T), weights = Count, data = q4_dt_counts_a)
+summary(q4_mod_a)
+```
+
+### (b)
+
+```{r q4_b_i}
+q4_dt_b_i <- data.frame(
+    Gender = c(rep('Female', 4), rep('Male', 4)),
+    Income = rep(c('< 5k', '5k-15k', '15k-25k', '> 25k'), 2),
+    V1 = c(1, 2, 0, 0, 1, 0, 0, 0),
+    V2 = c(3, 3, 1, 2, 1, 3, 0, 1), 
+    V3 = c(13, 20, 13, 6, 3, 6, 10, 15)
+)
+
+q4_dt_counts_b_i <- q4_dt_b_i %>%
+    pivot_longer(
+        cols = V1:V3,
+        names_to = "Response",
+        values_to = "Count"
+    ) %>%
+    mutate(
+        Response = recode(
+            Response,
+            V1 = "Dissatisfied",
+            V2 = "A Little Satisfied",
+            V3 = "Satisfied Combined",
+        ),
+        Response = factor(
+            Response,
+            levels = c(
+                "Dissatisfied",
+                "A Little Satisfied",
+                "Satisfied Combined"
+        ),
+        ordered = TRUE
+        ),
+        Income = factor(Income, 
+            levels = c("< 5k", "5k-15k", "15k-25k", "> 25k")),
+        Gender = factor(Gender, levels = c("Female", "Male"))
+    ) %>%
+    filter(Count > 0)
+
+q4_mod_b_i <- vglm(Response ~ Gender + Income, cumulative(parallel=T), weights = Count, data = q4_dt_counts_b_i)
+summary(q4_mod_b_i)
+```
+
+
+```{r q4_b}
+q4_dt_b_ii <- data.frame(
+    Gender = c(rep('Female', 4), rep('Male', 4)),
+    Income = rep(c('< 5k', '5k-15k', '15k-25k', '> 25k'), 2),
+    V1 = c(4, 5, 1, 2, 2, 3, 0, 1),
+    V2 = c(11, 17, 8, 4, 2, 5, 7, 9), 
+    V3 = c(2, 3, 5, 2, 1, 1, 3, 6)
+)
+
+q4_dt_counts_b_ii <- q4_dt_b_ii %>%
+    pivot_longer(
+        cols = V1:V3,
+        names_to = "Response",
+        values_to = "Count"
+    ) %>%
+    mutate(
+        Response = recode(
+            Response,
+            V1 = "Dissatisfied Comb",
+            V2 = "Moderately Satisfied",
+            V3 = "Very Satisfied"
+        ),
+        Response = factor(
+            Response,
+            levels = c(
+                "Dissatisfied Comb",
+                "Moderately Satisfied",
+                "Very Satisfied"
+        ),
+        ordered = TRUE
+        ),
+        Income = factor(Income, 
+            levels = c("< 5k", "5k-15k", "15k-25k", "> 25k")),
+        Gender = factor(Gender, levels = c("Female", "Male"))
+    ) %>%
+    filter(Count > 0)
+
+q4_mod_b_ii <- vglm(Response ~ Gender + Income, cumulative(parallel=T), weights = Count, data = q4_dt_counts_b_ii)
+summary(q4_mod_b_ii)
+```
+
+For each model I will look at the coefficient for Income5k-15k as $\hat{\beta}_I$.
+
+Model A $\hat{\beta}_I$: -0.09956
+
+Model B(i) $\hat{\beta}_I$: -.2294
+
+Model B(ii) $\hat{\beta}_I$: -.07602
+
+I think what this is supposed to indicate is that the effect of the covariates is shared between all levels, ie. not respective of the actual response levels themselves. Theoretically $\hat{\beta}_I$ would be the same between all 3 models.
+
+### (c)
+
+The combining of response levels does appear to impact the signifiance levels of covariates in this case. In Model A we see 4 items flagged as significant, and in Model B(i) we see only 1 significant covariate. However, in Model B(ii) we see the same significant covariates as Model A (excluding the response level that we 'dropped' or 'combined away').
+
+### (d)
+
+```{r q4_d}
+q4_mod_d <- vglm(Response ~ Gender * Income, cumulative(parallel=T), weights = Count, data = q4_dt_counts_a)
+summary(q4_mod_d)
+
+p_val <- pchisq(-2 * (-102.3067 - -101.423), df = 1, lower.tail = FALSE)
+```
+
+From Model A we get a Log-likelihood of -102.3 whereas from Model D we get a Log-likelihood of -101.423. This gives a p-value of `r p_val`, which indicates Model D is not a signifcant improvement from Model A. A value of -.1451 for GenderMale:Income5k-15k means that at any given level, the log-odds of being in a response level lower than that level decreases by .1451 for Males in Income 5k-15k as compared to Females in the 5k-15k Income group. 
+
+# 5
+
+$$
+\pi_j(x) = \frac{e^{\beta_{0j} + \beta_{1j}x}}{1 + e^{\beta_{01} + \beta_{11}x} + e^{\beta_{02} + \beta_{12}x}}
+$$
+
+### (a)
+
+Assume: $\beta_{11}, \beta_{12} > 0$
+
+Because J = 3 is effectively the reference category here, we can write this as: 
+
+$$
+\pi_j(x) = \frac{1}{1 + e^{\beta_{01} + \beta_{11}x} + e^{\beta_{02} + \beta_{12}x}}
+$$
+
+With $u = e^{\beta_{01} + \beta_{11}x} + e^{\beta_{02} + \beta_{12}x}$, $\pi_j(x) = \frac{1}{1 + u} \implies \frac{d \pi_j(x)}{d x} = -\frac{du}{(1 + u)^2}$ 
+
+$$
+\implies \frac{d \pi_j(x)}{d x} = -\frac{\beta_{11}e^{\beta_{01} + \beta_{11}x} + \beta_{12}e^{\beta_{02} + \beta_{12}x}}{(1 + e^{\beta_{01} + \beta_{11}x} + e^{\beta_{02} + \beta_{12}x})^2}
+$$
+
+Exponetials are always positive, and $\beta_{11}, \beta_{12} > 0$, all portions of the fraction are positive meaning the derivative is always negative, meaning $\pi_j(x)$ is strictly decreasing. 
+
+### (b)
+
+Using the same derivative as calculated in 5(a), we know that since $\beta_{11}, \beta_{12} < 0$, that makes the numerator of the derivate negative, meaning the negatives cancel out and the derivative is always positive, meaning $\pi_j(x)$ is strictly increasing.
+
+### (c)
+
+Once again using the same derivative, since $\beta_{11}$ and $\beta_{12}$ have different signs, we are unable to make a strict conclusion about the positivity of the derivatie. Depending on the other values of the coefficients, this could sometimes be positive, sometimes negative, meaning $\pi_j(x)$ is non-monotonic.

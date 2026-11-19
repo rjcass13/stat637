@@ -1,0 +1,80 @@
+---
+title: "Mini Project 3"
+author: "RJ Cass"
+format: 
+  pdf:
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=20mm
+      - right=20mm
+execute:
+  echo: false
+---
+
+```{r init}
+suppressPackageStartupMessages(source('RJCasellaBerger.R'))
+suppressPackageStartupMessages(library('knitr'))
+suppressPackageStartupMessages(library('VGAM'))
+
+load('CasellaBergerTrain2026.Rdata')
+
+train_feat <- feature_engineer(train)
+```
+
+For my model, I began by doing some feature engineering. I looked online for some ideas and found a package called *sentimentr*. I used this package to caclulate the word count for each review, as well as the average sentiment per sentence in the review and standard deviation of the sentiment per setnence in the review. For reviews that consisted of only one sentence, I set the standard deviation to 0. 
+
+I also performed some basic cleaning/editing on some of the other fields. I changed the NA values in *helpful* and hardcover* to be 0s, and from the date field I extracted the month and the year. 
+
+With these features, I created a model of the following form: 
+
+$$
+\begin{aligned}
+Y_i & \sim Max(\pi_1, \pi_2, \pi_3, \pi_4, \pi_5) \\
+log(\frac{\pi_1}{\pi_2})  & = \beta_{01} + X_i\beta \\
+log(\frac{\pi_2}{\pi_3})  & = \beta_{02} +  X_i\beta \\
+log(\frac{\pi_3}{\pi_4})  & = \beta_{03} + X_i\beta \\
+log(\frac{\pi_4}{\pi_5})  & = \beta_{04} + X_i\beta \\
+\end{aligned}
+$$
+
+This is an adjacent categories model with a proportional odds assumption. Each category has its own intercept (with the exception of the 'base category'). They all share the same $X_i \beta$ structure which consists of the linear effects of Year, Month, and Hardcover, and the possible 5-way interactions of Verified, Helpful, Word Count, Average Sentiment, and Standard Deviation of Sentiment.
+
+The model as fit in r is: 
+
+```{r}
+#| echo = TRUE
+mod <- suppressWarnings(vglm(stars ~ year + month + hardcover + (verified * helpful * word_count * ave_sentiment * sd_sentiment), acat(parallel=T, reverse=T), data = train_feat))
+```
+
+The extracted coefficients are provided in the Appendix. However, an example interpretation is the value of -2.07 for *Hardcover*. This says that having a hardcover version decreases the log-odds of a j review versus a j+1 review (ie. a 3 versus a 4) by 2.07. They all have separate intercepts, but are actually all quite similar. In short, a negative coefficient implies that the review is more likely to be higher than a given category. 
+
+To evaluate the models I explored while testing, I performed 10-fold cross validation. For the final chosen model, the 
+
+```{r cv}
+cross_validate <- function(fold_num) { 
+    train_dt <- train[folds != fold_num, ]
+    test_dt <- train[folds == fold_num, ]
+    vals <- casellaberger(test_dt, train_dt, incl_train_rmse = TRUE)
+    vals <- list(train_rmse = round(vals$train_rmse, 3), test_rmse = round(vals$test_rmse, 3))
+}
+
+set.seed(1337)
+K <- 10
+folds <- rep(1:K, length = nrow(train)) %>% #Rep K folds n times
+    sample()
+## Using sapply()
+rmse_results <- as.data.frame(sapply(1:K, FUN=cross_validate))
+colnames(rmse_results) <- paste0('Fold', 1:10)
+kable(rmse_results)
+```
+
+I probably could have kept going and found a model with smaller RMSE, etc., but I chose to keep the model some what explainable with the only picking engineered features that made logical sense/were explainable, and keeping the effects as simple as possible. 
+
+# Appendix
+
+Model Coefficients as fit on the training data. Of note is that technically, none of the variables appear to be significant using the lrt0.arg method, though I'm not too sure what its doing there. Also, I couldn't figure out the formatting here, it's a bit weird, some rows are broken into two rows for some reason. 
+
+```{r model}
+kable(summary(mod, lrt0.arg = FALSE)@coef3)
+```

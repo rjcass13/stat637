@@ -1,0 +1,225 @@
+---
+title: "Multinomial Regression for **Nominal** Land Cover Data"
+format:
+  html:
+    code-fold: false
+    code-tools: true
+---
+
+```{r packagesneeded, message=F, warning=F}
+library(VGAM)
+library(ggplot2)
+library(maps)
+library(patchwork)
+library(RColorBrewer)
+library(splines)
+```
+
+## AI Statement
+
+I used AI to create this subsetted data from a raw data set I used for my dissertation.  I then had it outline the structure of this file.  I guided AI in adding the map, the EDA plots I wanted, etc.  I also argued with it about which category was the reference category for the vglm function.  (It finally acknowledged, "You're right -- I verified the session...".)  Posit AI GLM 5.3 Flash.  Total cost $0.20.
+
+## Motivation
+
+Deforestation is a common concern for governments, non-profits, and researchers alike.  Thus, we are interested in understanding the factors that might be driving land use change and its impact on biodiversity.  This analysis is just a start to explore the relationships between land cover and environmental variables.  We will use multinomial regression to model land cover classes as a function of environmental variables, including elevation, slope, and proximity to roads.  For now, we will ignore spatial dependence.  
+
+```{r setup, message=F, warning=F}
+
+# Response: land cover class at each grid cell (Southeast Asia, 2004), recoded from
+# the raw land-use codes into 5 coarser categories:
+#   Forest | ShrubGrass | Savanna | Cropland | Other (water, wetland, urban, barren)
+# Covariates: elevation (m),
+#   dcoast, dbcity, droads (distances in km to coast, nearest city, nearest road)
+dat <- readRDS(url("https://byu.box.com/shared/static/vcrt45segmiw4i3yi8i6iuayh91iczcd.rds"))
+
+# Response must be a factor with the reference (baseline) category noted.
+# Baseline-category logits are then log{P(category j) / P(Forest)}.
+dat$landcover <- factor(dat$landcover, levels=c("ShrubGrass", "Savanna", "Cropland", "Other", "Forest"))
+
+table(dat$landcover)
+```
+
+This dataset contains `r nrow(dat)` grid cells, each classified into one of five land cover categories, with several spatial covariates (distance to the coast, to the nearest city, to the nearest road, and elevation). A map of the raw points:
+
+```{r map, message=F}
+
+
+world <- map_data("world")
+
+# Left: regional context (countries from the offline `maps` database),
+# red rectangle = the subsetted grid window.  Right: land cover points.
+ctx_labels <- data.frame(
+  long = c(95.9, 101.2, 103.8, 106.2, 91.6, 92.3),
+  lat  = c(20.7, 15.1, 19.8, 26.2, 25.8, 23.2),
+  label = c("Myanmar", "Thailand", "Laos", "China", "India", "Bangladesh")
+)
+ctx <- ggplot(world) +
+  geom_polygon(aes(long, lat, group = group),
+               fill = "grey94", color = "grey55", linewidth = .2) +
+  geom_text(data = ctx_labels, aes(long, lat, label = label),
+            size = 2.8, color = "grey25") +
+  annotate("rect", xmin = 98, xmax = 100, ymin = 17, ymax = 19,
+           fill = NA, color = "red", linewidth = .4) +
+  coord_fixed(xlim = c(86.5, 110), ylim = c(6.5, 28)) +
+  labs(title = "Study region") +
+  theme_void(base_size = 13) +
+  theme(plot.title = element_text(face = "bold"),
+        plot.margin = margin(5, 5, 5, 5))
+
+ctx +
+  ggplot(dat, aes(x = long, y = lat, color = landcover)) +
+    geom_point(size = .3, alpha = .4) +
+    scale_color_brewer(palette = "Set3") +
+    coord_fixed() +
+    theme_light(base_size = 13) +
+    # bigger legend keys so the tiny map points are visible
+    guides(color = guide_legend(override.aes = list(size = 3, alpha = 1))) +
+  plot_layout(widths = c(1.4, 2))
+```
+
+## 1. Exploratory Data Analysis
+
+How does land cover vary with each covariate?  Remember that for nominal responses we are interested in how the *relative* probabilities of the categories change with the covariates.
+
+```{r eda}
+# ColorBrewer Set3, matching the map
+landcover_palette <- RColorBrewer::brewer.pal(5, "Set3")
+names(landcover_palette) <- c("Forest", "ShrubGrass", "Savanna", "Cropland", "Other")
+
+# Divide each covariate into 50 quantile bins (droads is right-skewed, so
+# quantile bins keep every point's bin well-populated) and compute the
+# proportion of each land cover category within each bin.
+n_bins <- 35
+bin_cov <- function(x, n = n_bins) {
+  brks <- unique(quantile(x, probs = seq(0, 1, length.out = n + 1)))
+  cut(x, breaks = brks, include.lowest = TRUE)
+}
+eda_list <- list("Elevation (m)" = "elevation", "Dist. to coast (km)" = "dcoast",
+                 "Dist. to city (km)" = "dbcity", "Dist. to road (km)" = "droads")
+props_long <- do.call(rbind, lapply(names(eda_list), function(v) {
+  x <- dat[[eda_list[[v]]]]
+  g <- bin_cov(x)
+  tab <- as.data.frame(prop.table(table(g, dat$landcover), 1))
+  names(tab) <- c("group", "landcover", "prop")
+  data.frame(covariate = v, group = tab$group, landcover = tab$landcover,
+             prop = tab$prop, xval = as.numeric(tapply(x, g, mean)[as.character(tab$group)]))
+}))
+props_long$covariate <- factor(props_long$covariate, levels = names(eda_list))
+
+# Proportion of each category plotted against the covariate (points at the
+# mean covariate value within each bin)
+ggplot(props_long, aes(x = xval, y = prop, color = landcover)) +
+  geom_point(size = .6, alpha = .8) +
+  facet_wrap(~ covariate, scales = "free_x", nrow = 2) +
+  scale_color_manual(values = landcover_palette) +
+  labs(x = NULL, y = "Proportion", color = "Land cover") +
+  theme_light(base_size = 12) +
+  theme(strip.text = element_text(face = "bold"))
+```
+
+The same information, but now on the scale the multinomial logit model works on: within each bin, $\log\{\text{proportion of category} j / \text{proportion of Forest}\}$. Under a multinomial logit model with a linear predictor, each curve should be approximately *linear* in the covariate — visible curvature tells us which covariates may need transformations (polynomials, splines, logs).
+
+```{r eda-logodds}
+# Empirical baseline-category logits: log{prop(j) / prop(Forest)} per bin.
+# Bins where a category (or Forest) has zero cells are dropped, since log(0)
+# is undefined; this mostly affects the rare ShrubGrass and Other categories.
+props_wide <- reshape(props_long, idvar = c("covariate", "group", "xval"),
+                      timevar = "landcover", direction = "wide")
+names(props_wide) <- sub("^prop\\.", "", names(props_wide))
+logit_long <- do.call(rbind, lapply(names(eda_list), function(v) {
+  d <- props_wide[props_wide$covariate == v, ]
+  keep <- d$Forest > 0 & apply(d[, c("ShrubGrass", "Savanna", "Cropland", "Other")], 1, min) > 0
+  d <- d[keep, ]
+  data.frame(covariate = v, xval = d$xval,
+             landcover = rep(c("ShrubGrass", "Savanna", "Cropland", "Other"), each = nrow(d)),
+             logodds = unlist(lapply(c("ShrubGrass", "Savanna", "Cropland", "Other"),
+                                     function(k) log(d[[k]] / d$Forest))))
+}))
+logit_long$covariate <- factor(logit_long$covariate, levels = names(eda_list))
+
+ggplot(logit_long, aes(x = xval, y = logodds, color = landcover)) +
+  geom_point(size = .6, alpha = .8) +
+  facet_wrap(~ covariate, scales = "free_x", nrow = 2) +
+  scale_color_manual(values = landcover_palette[c("ShrubGrass", "Savanna", "Cropland", "Other")]) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey55") +
+  labs(x = NULL, y = "log{ P(category) / P(Forest) }", color = "Land cover") +
+  theme_light(base_size = 12) +
+  theme(strip.text = element_text(face = "bold"))
+```
+
+What patterns do you see, and how should they show up in the multinomial model's coefficients?  What is another type of exploratory plot you'd like to see?  (If you have time, add it below.)
+
+```{r eda-yours}
+# FIT RESIDUALS
+```
+
+## 2. Fitting Possible Models
+
+The multinomial logit model with `Forest` as the baseline category models
+$$\log\frac{P(Y_i = j)}{P(Y_i = \text{Forest})} = \mathbf{x_i}'\boldsymbol{\beta_j}, \qquad j \in \{\text{ShrubGrass}, \text{Savanna}, \text{Cropland}, \text{Other}\}.$$
+
+```{r fitmodels}
+#Here is a model to get you started.  Don't spend too much time finding the "best" model, but feel free to play around with different variables and relationships.  
+mod1 <- vglm(landcover~elevation+dcoast+dbcity+droads, data=dat, family=multinomial)
+summary(mod1)
+
+mod2 <- vglm(landcover~log(elevation)+dcoast^2+dbcity^2+droads, data=dat, family=multinomial)
+summary(mod2)
+
+mod3 <- vglm(landcover~log(elevation)+ns(dcoast, knots = 2)+dbcity^2+ns(droads, 2), data=dat, family=multinomial)
+summary(mod3)
+```
+
+## 3. Interpreting Model Parameters
+
+For each covariate and each non-baseline category $j$, $e^{\beta_{jk}}$ is a multiplicative effect on the odds of category $j$ versus Forest, holding the other covariates fixed.  Pick one relationship that is interesting to you and provide an interpretation.
+
+```{r compute_interpret}
+#Here you can put any computations you need to help you interpret coefficients.
+```
+
+
+Using mod3, log(elevation):3 : beta = -.596
+
+This means that as elevation increases by 1 unit, the odds of the area being Cropland versus Forest decreases by a factor of -.596
+
+## 4. Confidence Intervals for Coefficients and Fitted Probabilities
+
+For a coefficient $\beta$: $\hat\beta \pm z_{.975} \cdot SE(\hat\beta)$.
+
+For a fitted probability $\hat\pi_j(\mathbf{x}^*)$ at a new covariate vector $\mathbf{x}^*$: the interval comes from the linear predictor $\hat\eta_j(\mathbf{x}^*) \pm z_{.975} \cdot SE\{\hat\eta_j(\mathbf{x}^*)\}$, transformed back through the multinomial-logit inverse,
+$$\hat\pi_j(\mathbf{x}^*) = \frac{e^{\hat\eta_j(\mathbf{x}^*)}}{1 + \sum_{j} e^{\hat\eta_j(\mathbf{x}^*)}},$$
+applied to both endpoints (the inverse logit transform is monotone, so transforming the endpoints is valid).
+
+Let's find confidence intervals for the probability of each category when elevation is 510, distance to the coast is 1.96, distance to the nearest big city is 2.96, and distance to the nearest major road is 0.13 (these are approximately the median of each covariate value).
+```{r cis}
+# Covariate values at which we want fitted probabilities and CIs
+# (approximately the median of each covariate)
+newdat <- data.frame(elevation=510, dcoast=1.96, dbcity=2.96, droads=0.13)
+
+# Linear predictors eta_j for the 4 non-baseline categories, with SEs
+etaj <- predict(mod3, newdata=newdat, type="link", se.fit=TRUE)
+# Wald 95% CI endpoints for each eta_j
+etaj_low <- etaj$fit - qnorm(.975)*etaj$se.fit
+etaj_high <- etaj$fit + qnorm(.975)*etaj$se.fit
+
+# Fitted probabilities for all 5 categories (Forest, then the 4 others)
+pihatj <- c(predict(mod3, newdata=newdat, type="response"))
+# CI for each non-baseline pi_j: transform the eta_j endpoints through the
+# inverse logit.  pi_j = exp(eta_j)/(1+sum(exp(eta))) is increasing in eta_j,
+# so the low eta endpoint gives the low pi endpoint.
+# The reference category needs the opposite eta endpoints, because
+# pi_Forest = 1/(1+sum(exp(eta_j))) is *decreasing* in every eta_j.
+# (The interval endpoints need not sum to 1 across categories.)
+pihatj_low <- c(exp(etaj_low)/(1+ sum(exp(etaj_low))), 1/(1+sum(exp(etaj_high))))
+pihatj_high <- c(exp(etaj_high)/(1+ sum(exp(etaj_high))), 1/(1+sum(exp(etaj_low))))
+
+# columns: lower, estimate, upper; rows: Forest, ShrubGrass, Savanna, Cropland, Other
+cbind(pihatj_low, pihatj, pihatj_high)
+```
+
+What do you notice about the fitted probabilities?  Which category is most likely?  How does this relate to the relative proportion of that category in the data set?
+
+```{r}
+table(dat$landcover)
+```

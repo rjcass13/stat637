@@ -1,0 +1,160 @@
+%\documentclass[twocolumn]{article}\
+\documentclass{article}
+\usepackage{amsmath, amssymb, cancel, mathtools, bm}
+\usepackage[left=.5in, right=.5in, top=1in, bottom=1in]{geometry}
+\usepackage[most]{tcolorbox}
+\usepackage[skip=1em,indent=0pt]{parskip}
+\setlength{\parindent}{0pt}
+\newcommand{\svec}[1]{\underset{\sim}{\bm{#1}}} % Vector symbol (tilde under vector)
+\DeclareMathOperator{\EX}{\mathbb{E}} % Expected Value symbol
+\DeclareMathOperator{\ext}{\EX_{\theta}} % Expected Value symbol
+\DeclareMathOperator{\vart}{Var_{\theta}} % Expected Value symbol
+\newcommand{\indep}{\perp\!\!\!\!\perp} % Independence symbol
+\newcommand{\real}{\mathbb{R}} % Simplified 'Reals' indicator
+\newcommand{\pto}{\overset{P}{\to}}
+\newcommand{\asto}{\overset{a.s.}{\to}}
+\newcommand{\rthto}{\overset{L^r}{\to}}
+\newcommand{\dto}{\overset{D}{\to}}
+\newcommand{\xtb}{x^{\top}\svec{\beta}}
+\newcommand{\xitb}{x_i^{\top}\svec{\beta}}
+% Force all aggregate symbols to always put values above/below
+\let\Oldint=\int
+\let\Oldsum=\sum
+\let\Oldprod=\prod
+\let\Oldbigcup=\bigcup
+\let\Oldbigcap=\bigcap
+\let\Oldlim=\lim
+\renewcommand{\int}{\Oldint\limits} 
+\renewcommand{\sum}{\Oldsum\limits} 
+\renewcommand{\prod}{\Oldprod\limits} 
+\renewcommand{\bigcup}{\Oldbigcup\limits} 
+\renewcommand{\bigcap}{\Oldbigcap\limits} 
+\renewcommand{\lim}{\Oldlim\limits} 
+\newcommand{\infint}{\int_{-\infty}^{\infty}}
+\newcommand{\iiddist}{\overset{\mathrm{iid}}{\sim}}
+\newcommand{\inddist}{\overset{\mathrm{ind}}{\sim}}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\boldred}[1]{\textbf{\textcolor{red}{#1}}}
+\usepackage[linktoc=all]{hyperref}
+
+
+
+\begin{document}
+
+\underline{GLMs}: 
+
+- Random Component: $Y_i \sim f(\mu_i)$
+
+- Link Component: $g(\mu_i) = \eta_i$
+
+- Systematic Component: $\eta_i = X_i^{\top}\beta$
+
+\underline{Exponential Families}:
+
+- Write the log-likelihood as: $l(\theta;y) = w(\theta)t(y) + ln(a(\theta)) + ln(b(y))$ where $ln(a(\theta)) = c(\theta), ln(b(y)) = d(y)$
+
+- Score: $w'(\theta)t(y) + c'(\theta)$
+
+- $\EX[t(y)] = -\frac{c'(\theta)}{w'(\theta)}$
+
+- $Var(t(y)) = \frac{w''(\theta)c'(\theta) - w'(\theta)c''(\theta)}{(w'(\theta)^3)}$
+
+- Fisher Information: $-\EX\left[ \frac{\partial^2 l(\theta;y)}{\partial \theta^2} \right]$ or $\EX\left[ \left( \frac{\partial l(\theta;y)}{\partial \theta} \right)^2\right]$
+
+- With $\mathbb{J}$ as the variance, $U$ as the score, $U \sim N(\svec{0}, \mathbb{J}) \implies \mathbb{J}^{-1/2}U \sim N(0,1) \implies (\mathbb{J}^{-1/2}U)^{\top}\mathbb{J}^{-1/2}U = U^{\top}\mathbb{J}^{-1}U \sim \chi^2(k)$
+
+\underline{Intervals}:
+
+- $\eta$: $\hat{\eta} = x\hat{\beta} \sim N(x\beta, XCov(\hat{\beta}X^{\top})) \implies \hat{\eta} \pm \sqrt{XCov(\hat{\beta}X^{\top})}$
+
+- $\mu$: $\hat{\mu}_L = g^{-1}(\hat{\eta}_L), \hat{\mu}_U = g^{-1}(\hat{\eta}_U)$
+
+- (You can also do the Delta method and get $\hat{\mu} \sim N(\mu, \frac{XCov(\beta)X^{\top}}{g'(\hat{\mu})^2})$, but that will not give the 'correct' interval. Hence you should find end points in $\eta$ then transform the endpoints)
+
+- p-value for coeffs comes from Z-dist
+
+\underline{Link Functions}: 
+
+- Requirements: 1:1, Differentiable, Continuous, Monotonic
+
+- Canonical Link: $g^*(w(\theta_i)) = w(\theta_i)$ (ie. the identity)
+
+- Common ones: Bernoulli $\implies$ log link. Poisson $\implies$ logit/probit links
+
+\underline{IWLS (Iterated Weighted Least Squares)}: 
+
+- Optimizes over: $b^{(t)} = (X^{\top}WX)^{-1}(X^{\top}Wz)$
+
+- $W$: diagonal $n \times n$ with $w_{ii} = \frac{1}{Var(y_i)(g'(\mu_i))^2}$
+
+- $z = \eta^{(t)} + (y - \mu^{(t)})\frac{d \eta}{d \mu} = \implies z_i^{(t)} = \eta_i^{(t)} + (y_i - \mu_i^{(t)})\frac{d \eta_i}{d \mu_i} \implies z = X\beta + (y-\mu)g'(\mu)$
+
+- Remember, $\mu = g^{-1}(\eta)$, and for a Poisson $Var(\mu) = \mu$, for a Binomial, $Var(\mu) = \mu(1-\mu)$
+
+\begin{enumerate}
+    \item Choose starting value for $b^{(0)}$
+    \item $t = t+1$
+    \item Evaluate $z$ an $W$ using $b^{(t-1)}$
+    \item Solve for $b^{(t)}$
+    \item Repeat 2-4 until $||b^{(t)} - b^{(t-1)}$ sufficiently small
+\end{enumerate}
+
+$b \sim N(\beta, \mathbb{J}^{-1})$ ($\mathbb{J}$ is the Fisher-information, invese of the variance?)
+
+$(b - \beta)^{\top}\mathbb{J}(b)(b-\beta) \sim \chi^2(k)$ (Wald Statistic)
+
+\underline{Deviance}
+
+- $D = 2ln\lambda = 2[l(b_{max};y) - l(b;y)], D \sim \chi^2(m-k, v), v$ is the non-centrality parameter (this holds for large n) 
+
+- A large $D$ as compared to the distribution indicates there is statistical significance in better performance in the full model. Ideally we want to accept the Null that there is no difference because we want to use simpler model. 
+
+\underline{Residuals}: 
+
+- Pearson Statistic: $X^2 = \sum_{i=1}^n\frac{(y_i-\hat{\mu}_i)^2}{Var(\hat{\mu}_i)}$
+
+- For large n, $X^2 \sim \chi^2(n-k)$
+
+- Standardized Pearson Residual: $r_{p_i} = \frac{y_i - \hat{\mu}_i}{\sqrt{Var(y_i)}}$ (note that $X^2 = \sim_{i=1}^n r_{p_i}^2)$
+
+- Deviance Residual: Recall that $D = \sum_{i=1}^n 2[l_i(b_{max};y_i) - l_i(b;y_i)] = \sum_{i=1}^n (d^+_i)^2$: $d_i = sign(y_i - \hat{\mu}_i)d^+_i$
+
+- Standardized Deviance Residuals: Scales with leverage $h_i$ where $H = W^{1/2}X(X^{\top}WX)^{-1}X^{\top}W^{1/2}$: $r_{d_i} = \frac{d_i}{\sqrt{1-h_i}}$
+
+- Working residual (from final iteration of IWLS: reclaculate $\mu$ once more using final value of $b$): $r_{w_i} = (y_i - \hat{\mu}_i)g'(\hat{\mu}_i)$
+
+\underline{Binomial Links}
+
+- Logit: $g(\pi) = log(\frac{\pi}{1-\pi})$
+
+- Probit: $g(\pi) = \phi^{-1}(\pi)$ ($\phi$ is the standard normal)
+
+- C-log-log: $g(\pi) = ln(-ln(1-\pi))$
+
+- Log-log: $g(\pi) = -ln(-ln(\pi))$
+
+\underline{Odds}
+
+Exposure: X, Response: Y: $\pi_{11}$ is $X1 \& Y1$, $\pi_{10}$ is $X1 \& Y0$
+
+- Odds of Success: $O = \frac{\pi_1}{\pi_0}$
+
+- Given Exposure, odds of success: $O_1 = \frac{\pi_{11}}{\pi_{10}}$
+
+- Given no exposure, odds of success: $O_0 = \frac{\pi_{01}}{\pi_{00}}$
+
+- Odds Ratio: $OR = \frac{O_1}{O_0} = \frac{\pi_{11}\pi_{00}}{\pi_{01}\pi_{10}}$
+
+- - Example: $OR = 4$ means those in exposure group are 4 times more likely to have the response. 
+
+- - This is reversible (ie. switch $Y$ and $X$)
+
+$ln(\frac{\pi}{1-\pi}) = log-odds = {\beta_0 + \beta_1(x)}$
+
+$\frac{\pi}{1-\pi} = odds = e^{\beta_0 + \beta_1(x)}$
+
+When X increases by 1, log-odds increases by $\beta_1$. When X increases by 1, odds increases by a factor of $e^{\beta_1}$
+
+
+
+\end{document}

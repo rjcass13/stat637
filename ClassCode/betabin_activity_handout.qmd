@@ -1,0 +1,379 @@
+---
+title: "The Beta-Binomial Model: Four Questions"
+subtitle: "Stat 637 -- In-class activity (20 minutes)"
+format:
+  pdf:
+    documentclass: article
+    top-level-division: section
+    fontsize: 11pt
+    geometry: margin=1in
+    toc: false
+    include-in-header:
+      text: |
+        \usepackage{xcolor}
+        \definecolor{anscol}{RGB}{153, 0, 0}
+        \NewDocumentEnvironment{studentanswer}{O{3cm}}{%
+          \par\vspace{0.8em}\noindent{\bfseries\color{anscol}Answer:}\ %
+          \begingroup\itshape\color{anscol}%
+        }{\endgroup\par\vspace{#1}\vspace{0.5em}}
+execute:
+  echo: true
+  eval: false
+  message: false
+  warning: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(eval = FALSE, echo = TRUE)
+```
+
+## AI Statement
+
+I prompted Positron GLM 5.3 Flash with ideas for group exploration activities.  It expanded on my ideas and generated this document.  I went through line-by-line editing and clarifying.  Total cost: $0.23.  
+
+## Logistics
+
+- Work in your assigned group. You have **12 minutes** to work; the last **6 minutes** are share-out.
+- Each group runs the **Setup code** below, then works only on **your group's section**.
+- For the share-out, prepare **one number, one plot, and one takeaway sentence**.
+- Each group uses its own random seed (given in your section), so your numbers will differ slightly from other groups'. That is part of the point.
+- Each question is followed by an **Answer block**. If you are editing the `.qmd` file, type your answer between the `\begin{studentanswer}` and `\end{studentanswer}` lines: anything you type there renders in **dark-red italics**. The optional bracketed argument sets how much blank space follows the answer, e.g. `\begin{studentanswer}[1.5cm]` gives less room; leave the text empty and use the default space if you plan to hand-write your answer on the printed page.
+
+## Background
+
+### The beta-binomial model
+
+For observation $i$ with $m_i$ trials, the beta-binomial model is the hierarchy
+
+$$
+Y_i \mid \pi_i \sim \mbox{Bin}(m_i, \pi_i), \qquad \pi_i \sim \mbox{Beta}(\alpha_i, \beta_i),
+$$
+
+with the mean modeled through a link, e.g. $\mbox{logit}(\pi_i) = \mathbf{x}_i'\boldsymbol{\beta}$. Marginally, $Y_i$ has a beta-binomial distribution with
+
+$$
+E(Y_i) = m_i \pi_i, \qquad \mbox{Var}(Y_i) = m_i\pi_i(1-\pi_i)\left[1 + (m_i-1)\tau^2\right],
+$$
+
+where $\pi = \alpha/(\alpha+\beta)$ and $\tau^2 = 1/(\alpha+\beta+1)$.
+
+**Where the variance comes from** (law of total variance, with $\mbox{Var}(\pi_i) = \tau^2\pi(1-\pi)$):
+
+$$
+\mbox{Var}(Y_i) = E\!\left[m_i\pi_i(1-\pi_i)\right] + \mbox{Var}(m_i\pi_i)
+= m_i\big[\pi(1-\pi) - \mbox{Var}(\pi_i)\big] + m_i^2\,\mbox{Var}(\pi_i),
+$$
+
+$$
+= m_i\pi(1-\pi)\big[1 - \tau^2 + m_i \tau^2\big]
+= m_i\pi(1-\pi)\left[1 + (m_i-1)\tau^2\right].
+$$
+
+Two things to notice: the inflation factor $1+(m_i-1)\tau^2$ **grows with the cluster size** $m_i$, and if $\tau^2 = 0$ we recover the ordinary binomial.
+
+### The quasi-binomial model
+
+The quasi-binomial model keeps the binomial mean but writes $\mbox{Var}(Y_i) = \phi\, m_i\pi_i(1-\pi_i)$ with a single constant $\phi$. It is estimated from the Pearson residuals,
+
+$$
+(r_P)_i = \frac{Y_i - \hat\mu_i}{\sqrt{\widehat{\mbox{Var}}(Y_i)}}, \qquad
+\hat\phi = \frac{X^2}{n-k} = \frac{1}{n-k}\sum_{i=1}^n (r_P)_i^2.
+$$
+
+Under a correctly specified model, $\hat\phi \sim \phi\,\chi^2_{n-k}/(n-k)$.
+
+### Connecting the two parameterizations
+
+If all observations share a common sample size $m$, the beta-binomial variance should be close to the quasi-binomial variance with
+
+$$
+\phi \approx 1 + (m-1)\tau^2.
+$$
+
+This correspondence is one of the things your classmates will check today.
+
+### Software notes
+
+- The `aod` package fits the model with `betabin(cbind(y, m - y) ~ x, ~1, link = "logit", data = dat)`.
+- **Warning on names:** `aod` calls its dispersion parameter "phi", but it is our $\tau^2$ (the intracluster correlation), *not* the quasi-binomial $\phi$.
+- `coef(bb)` returns **only the fixed-effect coefficients**. The dispersion estimate lives in the slot `bb@random.param[1]` (it also appears in `summary(bb)` under "Overdispersion coefficients").
+
+## Setup code (everyone runs this)
+
+```{r}
+#| label: setup-code
+library(aod)
+
+# Simulate one beta-binomial data set:
+#   n observations, common sample size m, dispersion tau^2,
+#   logit(pi_i) = beta0 + beta1 * x_i, with x_i in {0, 1}
+# (No seed is set inside: set.seed() once *before* simulating.)
+sim_bb <- function(n, m, tau2, beta0, beta1) {
+  x <- runif(n)
+  pi_mean <- plogis(beta0 + beta1 * x)
+  ab <- (1 - tau2) / tau2   # chosen so that Var(p) = tau^2 * pi * (1 - pi)
+  pi_i <- rbeta(n, pi_mean * ab, (1 - pi_mean) * ab)
+  y <- rbinom(n, m, pi_i)
+  data.frame(y = y, m = m, x = x)
+}
+
+# Same, but with a different sample size m_i for each observation
+sim_bb_mixed <- function(n, tau2, beta0, beta1, mmin = 5, mmax = 13) {
+  x <- runif(n)
+  pi_mean <- plogis(beta0 + beta1 * x)
+  ab <- (1 - tau2) / tau2
+  pi_i <- rbeta(n, pi_mean * ab, (1 - pi_mean) * ab)
+  m <- sample(mmin:mmax, n, replace = TRUE)
+  y <- rbinom(n, m, pi_i)
+  data.frame(y = y, m = m, x = x)
+}
+
+# Half-normal plot of residuals: ordered |residuals| vs half-normal
+# quantiles. The dashed y = x line is the reference for residuals that
+# are approximately normal with variance 1.
+halfnorm <- function(r, ...) {
+  r <- sort(abs(r))
+  n <- length(r)
+  z <- qnorm(((n + 1):(2 * n) - 0.5) / (2 * n))
+  plot(z, r, ...)
+  abline(0, 1, lty = 2, col = "darkgray")
+}
+```
+
+# Group A: Residuals from a beta-binomial model {.unnumbered}
+
+A model for overdispersed binomial data changes the variance, so it must also change what a "reasonable" residual looks like. Simulate one data set with **varying sample sizes for each $i$**:
+
+```{r}
+#| label: groupA-code
+set.seed(110)   # Group A's seed
+dat <- sim_bb_mixed(n = 40, tau2 = 0.25, beta0 = 0.5, beta1 = 0.8)
+
+bb <- betabin(cbind(y, m - y) ~ x, ~1, link = "logit", data = dat)
+tau2hat <- bb@random.param[1]
+pi_hat_bb <- as.numeric(predict(bb, type = "response"))
+
+bmod <- glm(cbind(y, m-y)~x, data=dat, family=binomial)
+pi_hat_b <- predict(bmod, type='response')
+
+# Pearson residuals under two different variance choices:
+rp_bin <- (dat$y - dat$m * pi_hat_b) /
+  sqrt(dat$m * pi_hat_b * (1 - pi_hat_b))                                  # binomial variance
+rp_bb  <- (dat$y - dat$m * pi_hat_bb) /
+  sqrt(dat$m * pi_hat_bb * (1 - pi_hat_bb) * (1 + (dat$m - 1) * tau2hat))    # beta-binomial variance
+
+# phi-hat implied by each set of residuals (n - k is 40-2 for the binomial model and 40 - 3 for the beta-bin model).  Note that these are dispersion parameters relative to the assumed likelihood (so the betabin already accounts for dispersion so this dispersion parameter should be close to 1).
+c(binomial_var = sum(rp_bin^2)/(40-2), betabin_var = sum(rp_bb^2)/(40-3))
+
+# Diagnostics under each variance choice
+par(mfrow = c(2, 2))
+plot(pi_hat_b, rp_bin, main = "Res. vs fitted (binomial var)",
+     xlab = "Fitted value", ylab = "Pearson residual", ylim=c(-5,5))
+abline(h = 0, lty = 2, col = "darkgray")
+plot(pi_hat_bb, rp_bb, main = "Res. vs fitted (beta-binomial var)",
+     xlab = "Fitted value", ylab = "Pearson residual", ylim=c(-5,5))
+abline(h = 0, lty = 2, col = "darkgray")
+halfnorm(rp_bin, main = "Half-normal plot (binomial var)",
+         xlab = "Half-normal quantiles", ylab = "|Pearson residual|")
+halfnorm(rp_bb, main = "Half-normal plot (beta-binomial var)",
+         xlab = "Half-normal quantiles", ylab = "|Pearson residual|")
+```
+
+**Questions:**
+
+1. Compute $\hat\phi = \sum (r_P)_i^2/(n-k)$ under each variance choice. Which is closer to 1, and what does that tell you about which variance is the "right" one for these data?
+
+```{=latex}
+\begin{studentanswer}[2.5cm]
+BetaBinomial is closer to 1 (~1.12). This means that the BetaBinomial is already accounting for over-disperson in the model.
+\end{studentanswer}
+```
+
+2. Examine the residuals-vs-fitted plot and the half-normal plots. Under which variance choice do the residuals look appropriately scaled (half-normal points following the dashed $y = x$ reference)? Explain the misfit of the binomial-variance residuals using $\mbox{Var}(Y_i) = m_i\pi_i(1-\pi_i)[1+(m_i-1)\tau^2]$.  
+
+```{=latex}
+\begin{studentanswer}[3cm]
+Under the Betabinomial they appear appropriately scaled. 
+\end{studentanswer}
+```
+
+3. Our diagnostics use only $n = 40$ residuals, and each one compares an *entire sample's* observed total to its fitted value — the individual Bernoulli outcomes inside each sample are never observed. To clarify what these sample-level diagnostics can and cannot detect, consider each of the following scenarios:
+
+    - Suppose individuals within a sample differ systematically. For example, an unmeasured individual-level characteristic determines which individuals die. Could a residual computed from the sample total alone reveal this? Why or why not?
+    - Suppose the model has the *shape* of the mean wrong for a few samples, but the individual-level errors happen to cancel out within each sample so the totals look typical. Would these residuals detect the misfit?
+    - With only 40 residuals (about 37 residual degrees of freedom), how sensitive can this diagnostic be to one unusual sample or a subtle local misfit?
+
+    In short: what would a "residual" even mean at the level of an individual trial, and which assumption of the beta-binomial model is therefore *never* checked by these plots?
+
+```{=latex}
+\begin{studentanswer}[3.5cm]
+The assumption is that in every $m_i$ the data come from a similar population (ie. it is IID within each $m_i$). Can't test that. 
+\end{studentanswer}
+```
+
+# Group B: Is there a downside when the data are NOT overdispersed? {.unnumbered}
+
+Suppose the truth is a plain binomial model ($\tau^2 = 0$), but you fit the beta-binomial anyway. First fit one data set and look carefully at what happens:
+
+```{r}
+#| label: groupB-one
+set.seed(220)   # Group B's seed
+dat <- sim_bb(n = 30, m = 10, tau2 = 0, beta0 = 0.5, beta1 = 0.8)
+
+b  <- glm(cbind(y, m - y) ~ x, family = binomial, data = dat)
+bb <- betabin(cbind(y, m - y) ~ x, ~1, link = "logit", data = dat)
+summary(bb)          # read the "Overdispersion coefficients" line
+bb@random.param[1]   # the tau^2-hat estimate
+```
+
+Then repeat over many simulated data sets:
+
+```{r}
+#| label: groupB-sim
+set.seed(220)
+res <- t(replicate(100, {
+  dat <- sim_bb(n = 30, m = 10, tau2 = 0, beta0 = 0.5, beta1 = 0.8)
+  b  <- glm(cbind(y, m - y) ~ x, family = binomial, data = dat)
+  bb <- try(suppressWarnings(
+         betabin(cbind(y, m - y) ~ x, ~1, link = "logit", data = dat)),
+         silent = TRUE)
+  c(coef(b)[2], sqrt(diag(vcov(b)))[2],
+    if (inherits(bb, "try-error")) c(NA, NA, NA) else
+      c(coef(bb)[2], sqrt(diag(vcov(bb)))[2], bb@random.param[1]))
+}))
+colnames(res) <- c("beta.bin", "se.bin", "beta.bb", "se.bb", "tau2hat")
+apply(res, 2, mean, na.rm = TRUE) #the average parameter estimates and standard errors across the 100 replicates
+# colMeans(is.na(res))   # check the fraction of betabin fits that failed outright
+```
+
+**Questions:**
+
+1. Compare the average $\hat\beta$ and average standard error between the two models. How much do you actually lose (in point estimates or precision) by fitting the extra parameter when it isn't needed?
+
+```{=latex}
+\begin{studentanswer}[2.5cm]
+\end{studentanswer}
+```
+
+2. What value does $\hat\tau^2$ take, and where does that value sit relative to the *range of possible* $\tau^2$? Note: $\tau^2 = 0$ is on the **boundary** of the parameter space. Why do you think maximum likelihood estimation is awkward there? (Did you see warnings or strange dispersion estimates in the single-data-set fit above? Those were not a bug in your code.)
+
+```{=latex}
+\begin{studentanswer}[3.5cm]
+\end{studentanswer}
+```
+
+3. Compare with the quasi-binomial alternative: if $\hat\phi \approx 1$ under a quasi-binomial fit, the fitted variance is essentially the binomial variance anyway, with no boundary problem. Given that, when would you *bother* fitting a beta-binomial model at all?
+
+```{=latex}
+\begin{studentanswer}[2.5cm]
+\end{studentanswer}
+```
+
+# Group C: How do the two dispersion parameters relate? {.unnumbered}
+
+The background section claims that when all observations have a common size $m$, the quasi-binomial $\phi$ and the beta-binomial $\tau^2$ are connected by $\phi \approx 1 + (m-1)\tau^2$. Check it empirically at three values of $m$:
+
+```{r}
+#| label: groupC-code
+set.seed(330)   # Group C's seed
+tab <- do.call(rbind, lapply(c(5, 10, 25), function(mm) {
+  dat <- sim_bb(n = 40, m = mm, tau2 = 0.15, beta0 = 0.5, beta1 = 0.8)
+  qb  <- glm(cbind(y, m - y) ~ x, family = quasibinomial, data = dat)
+  bb  <- suppressWarnings(
+        betabin(cbind(y, m - y) ~ x, ~1, link = "logit", data = dat))
+  data.frame(m = mm,
+             phi_hat = summary(qb)$dispersion,
+             tau2_hat = bb@random.param[1])
+}))
+tab$implied_phi <- 1 + (tab$m - 1) * tab$tau2_hat
+tab
+```
+
+**Questions:**
+
+1. Compare `phi_hat` to `implied_phi` in each row. Does the relationship $\phi \approx 1+(m-1)\tau^2$ hold?
+
+```{=latex}
+\begin{studentanswer}[2cm]
+\end{studentanswer}
+```
+
+2. Recall $\hat\phi \sim \phi\,\chi^2_{n-k}/(n-k)$ with $n-k = 38$ here. Roughly how large is the sampling noise in $\hat\phi$? Are the gaps you observe consistent with that noise, or is something systematic going on?
+
+```{=latex}
+\begin{studentanswer}[3cm]
+\end{studentanswer}
+```
+
+1. Now imagine a data set with *mixed* sample sizes (like `sim_bb_mixed` from the setup, or the litter data from lecture). The quasi-binomial applies the *same* inflation $\phi$ to every observation regardless of $m_i$, while the beta-binomial inflation grows with $_i$. For the same $\hat\tau^2 = 0.15$, compute both variance inflations (the "implied $\phi$") when $m_i=5$ and when $m_i=25$. Which model's variance structure is more defensible for such data, and what does this imply about interpreting a single quasi-binomial $\hat\phi$?
+
+```{=latex}
+\begin{studentanswer}[3.5cm]
+\end{studentanswer}
+```
+
+# Group D: Does the beta-binomial actually fix the inference? {.unnumbered}
+
+Generate data from a *true* beta-binomial model, but fit the ordinary binomial GLM. First, under the alternative $\beta_1 = 0.8$, and then under the null $\beta_1 = 0$:
+
+```{r}
+#| label: groupD-code
+set.seed(440)   # Group D's seed
+run_sim <- function(beta1, tau2 = 0.2, m = 10, n = 30, reps = 200) {
+  x <- runif(n)
+  out <- t(replicate(reps, {
+    pi_mean <- plogis(0.5 + beta1 * x)
+    ab <- (1 - tau2) / tau2
+    pi_i <- rbeta(n, pi_mean * ab, (1 - pi_mean) * ab)
+    y <- rbinom(n, m, pi_i)
+    b <- glm(cbind(y, m - y) ~ x, family = binomial) #fit the binomial model
+    s <- summary(b)$coefficients[2, ]
+    c(est = unname(s[1]), se = unname(s[2]), 
+      reject = as.numeric(abs(s[1] / s[2]) > qnorm(0.975))) #how often are we rejecting the null that beta_1=0 under the binomial model when the true data are beta-binomial? 
+  }))
+  data.frame(mean_est = mean(out[, 1]), #average of the estimates of beta_1 across all replicates
+                mean_model_se = mean(out[, 2]), #average of the estimated standard errors of beta_1 across all replicates
+             empirical_sd = sd(out[, 1]), #the standard deviation of the estimates of beta_1 across all replicates (if the model is correct, it should be close to mean_model_se)
+             rejection_rate = mean(out[, 3]) #proportion of times we would reject H0 under the binomial model when the true data are beta-binomial.
+             )
+}
+run_sim(beta1 = 0.8) #Should reject 95\% of the time (but we don't)
+run_sim(beta1 = 0) #Should reject only 5% of the time (but we don't)
+sqrt(1 + (10 - 1) * 0.2)   # the "theoretical" inflation factor
+```
+
+**Questions:**
+
+1. Under $\beta_1 = 0.8$: is $\hat\beta$ still centered near the truth? What does this say about *which part* of the analysis variance misspecification damages?
+
+```{=latex}
+\begin{studentanswer}[2.5cm]
+\end{studentanswer}
+```
+
+2. Compare `mean_model_se` to `empirical_sd`. How do they compare to the factor $\sqrt{1+(m-1)\tau^2}$? Explain why that factor shows up.
+
+```{=latex}
+\begin{studentanswer}[3cm]
+\end{studentanswer}
+```
+
+1. Under $H_0: \beta_1 = 0$, what fraction of the Wald tests reject at level 0.05? Compare with the nominal 5%.
+
+```{=latex}
+\begin{studentanswer}[2.5cm]
+\end{studentanswer}
+```
+
+4. *(If time remains.)* Refit one simulated data set with `betabin`. Does $\hat\tau^2$ recover the truth (0.2)? Now do the beta-binomial standard errors match the empirical SD?
+
+```{=latex}
+\begin{studentanswer}[2.5cm]
+\end{studentanswer}
+```
+
+# Share-out (2 minutes for each group) {.unnumbered}
+
+Each group reports: **one number, one plot, one takeaway**. As you listen, connect the four findings into a single piece of advice: *when should you use the beta-binomial model, how should you check it, and what are you trading off?*

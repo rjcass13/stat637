@@ -1,0 +1,205 @@
+---
+title: "HW4.8"
+author: "RJ Cass"
+format: 
+  pdf:
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=20mm
+      - right=20mm
+execute:
+  echo: false
+---
+
+```{r init}
+suppressPackageStartupMessages(library("dplyr"))
+suppressPackageStartupMessages(library("splines"))
+suppressPackageStartupMessages(library("boot"))
+suppressPackageStartupMessages(library("knitr"))
+
+set.seed(637)
+
+load(url('https://byu.box.com/shared/static/q8joa24lz6y2vzigxze13g5ov8jo5idd.rdata'))
+```
+
+# 1
+
+### (i)
+
+```{r EDA}
+plot(dat$custcoun, dat$tot)
+```
+
+As expected, as number of customers increases in a store, total sales increases, which is an obvious conclusion and not super useful. Using the log(tot) offset ensures we are creating a baseline of customers per dollar sold that is comparable across stores. 
+
+### (ii) 
+
+For creating a model, I am going to pick the departments that I think will have the most interesting relationship/impact on customer spending. I am going to focus on what I believe would be the most common (grocery, frozen, dairy), which ones seem most essential (Health and Beauty, Pharmacy), and which ones I would consider 'big' spending (ie. pre-thought/planned big purchases) (Jewelry, Camera). I will also include Promotion related fields because I feel these indicate direct effort from the store to attempt to sell, beyond normal measures, a certain item. I will also include all coupon varaibles associated with the above fields (though Camera and Jewelry do not have coupon fields), plus other food related coupons. I will also include 'week number' (ie. week in a year) to attempt to capture the seasonailty of purchases. I will also account for the different stores because different stores will likely have different baselines. 
+
+The goal of the selected variables is to capture what I believe to be the primary spending buckets, seasonailty, and the effect of coupons, all of which I believe could be strong indicators of customer spending. 
+
+### (iii)
+
+The initial poisson is fit in section 2.1 as part of the model fitting
+
+# 2
+
+### (i)
+
+```{r gen_mods}
+dt_red <- dat %>%
+  select(c('custcoun', 'tot', 'store', 'grocery', 'dairy', 'frozen', 'haba', 'pharmacy', 'camera', 'jewelry', 'promo', 'groccoup', 'pharcoup', 'promcoup', 'meatcoup', 'fishcoup', 'prodcoup', 'salcoup', 'delicoup'))
+dt_red$week_num <- dat$week %% 52
+
+# Initial model with just everything and an offset
+mod_off <- glm(custcoun ~ ., offset = log(tot), data = dt_red, family = poisson)
+
+# I am going to fit a model with a non-linear component on weeknumber, because I believe this will have
+# seasonal components. 
+# I am using wave properties to fit a sinusoidal on this
+omega <- 2 * pi / 52 # 52 week period
+dt_red$sin_t <- sin(omega * dt_red$week_num)
+dt_red$cos_t <- cos(omega * dt_red$week_num)
+mod_spl <- glm(custcoun ~ . - week_num + sin_t + cos_t, offset = log(tot), data = dt_red, family = poisson)
+
+# Model with some interactions with the coupon terms
+mod_int <- glm(custcoun ~ . - week_num + sin_t + cos_t + grocery*groccoup + promo*promcoup + pharmacy*pharcoup, offset = log(tot), data = dt_red, family = poisson)
+
+# Reduced model performing variable selection on the spline model with offset and sinusoidal
+# Using BIC because I really want to reduce variables as much as possible
+mod_red <- step(mod_int, direction = "both", k = log(nrow(dt_red)), trace = 0)
+
+# Extract betas for the sin/cos components
+beta_s <- coef(mod_red)["sin_t"]
+beta_c <- coef(mod_red)["cos_t"]
+# Back-calculate Amplitude and Phase Shift
+est_amplitude <- sqrt(beta_s^2 + beta_c^2)
+est_phase <- atan2(beta_c, beta_s) 
+```
+
+### (ii)
+
+Model Specification: 
+
+In the first model I just included all terms as they are: no modifications, interaction, etc. However, I did include an offset. 
+
+In the second model, I want to explore the impact of making week number a sinusoidal fit to try to capture any seasonality that may exist. 
+
+In the third model I included the interaction terms between any terms where I have both the sales for the department and the coupons for that department. 
+
+In the fourth model, I took the third model and performed BIC selection to reduce the number of terms in the model.
+
+### (iii)
+
+```{r model_comparison}
+# Cross Validation
+k <- 10
+folds <- sample(rep(1:k, length.out = nrow(dt_red)))
+
+# Initialize matrix to store errors for every fold and model
+in_sample_matrix  <- matrix(NA, nrow = k, ncol = 4, dimnames = list(NULL, c("Offset Only", "Sinusoidal", "Interactions", "Reduced")))
+out_sample_matrix <- matrix(NA, nrow = k, ncol = 4, dimnames = list(NULL, c("Offset Only", "Sinusoidal", "Interactions", "Reduced")))
+
+calc_rmse <- function(actual, predicted) {
+  sqrt(mean((actual - predicted)^2))
+}
+
+# 3. Outer Loop: Split data first
+for(i in 1:k) {
+  train_set <- dt_red[folds != i, ]
+  test_set  <- dt_red[folds == i, ]
+  
+  # Inner Loop: Fit all models to this exact split
+  fit_off <- glm(custcoun ~ ., offset = log(tot), data = train_set, family = poisson)
+  omega <- 2 * pi / 52 # 52 week period
+  train_set$sin_t <- sin(omega * train_set$week_num)
+  train_set$cos_t <- cos(omega * train_set$week_num)
+  fit_spl <- glm(custcoun ~ . - week_num + sin_t + cos_t, offset = log(tot), data = train_set, family = poisson)
+  fit_int <- glm(custcoun ~ . - week_num + sin_t + cos_t + grocery*groccoup + promo*promcoup + pharmacy*pharcoup, offset = log(tot), data = dt_red, family = poisson)
+  fit_red <- step(mod_int, direction = "both", k = log(nrow(dt_red)), trace = 0)
+  
+  
+  # In-sample error
+  train_pred_off <- predict(fit_off, newdata = train_set, type = "response")
+  train_pred_spl <- predict(fit_spl, newdata = train_set, type = "response")
+  train_pred_int <- predict(fit_int, newdata = train_set, type = "response")
+  train_pred_red <- predict(fit_red, newdata = train_set, type = "response")
+  in_sample_matrix[i, 1] <- calc_rmse(train_set$custcoun, train_pred_off)
+  in_sample_matrix[i, 2] <- calc_rmse(train_set$custcoun, train_pred_spl)
+  in_sample_matrix[i, 3] <- calc_rmse(train_set$custcoun, train_pred_int)
+  in_sample_matrix[i, 4] <- calc_rmse(train_set$custcoun, train_pred_red)
+  
+  # Out-of-sample error
+  test_pred_off  <- predict(fit_off, newdata = test_set, type = "response")
+  test_pred_spl <- predict(fit_spl, newdata = test_set, type = "response")
+  test_pred_int <- predict(fit_int, newdata = test_set, type = "response")
+  test_pred_red <- predict(fit_red, newdata = test_set, type = "response")
+  out_sample_matrix[i, 1] <- calc_rmse(test_set$custcoun, test_pred_off)
+  out_sample_matrix[i, 2] <- calc_rmse(test_set$custcoun, test_pred_spl)
+  out_sample_matrix[i, 3] <- calc_rmse(test_set$custcoun, test_pred_int)
+  out_sample_matrix[i, 4] <- calc_rmse(test_set$custcoun, test_pred_red)
+  print(paste0("Finished Loop: ", i))
+}
+
+is_rmse <- colMeans(in_sample_matrix)
+os_rmse <- colMeans(out_sample_matrix)
+
+comps <- data.frame(
+  Model = c("Offset Only", "Sinusoidal", "Interactions", "Reduced"),
+  Deviance = round(c(deviance(mod_off), deviance(mod_spl), deviance(mod_int), deviance(mod_red)), 1),
+  AIC = round(c(AIC(mod_off), AIC(mod_spl), AIC(mod_int), AIC(mod_red)), 1),
+  IS_RMSE = is_rmse, 
+  OS_RMSE = os_rmse
+)
+
+kable(comps)
+```
+
+There actually isn't as big a difference in the models as I had expected. The model with the most terms in it (the Interactions model) of course has the lowest AIC and Deviance, and performs only marginally worse in the RMSE tests performed. Adding the sinusoidal term offered almost nothing to the model in terms of predicted power, and reducing the model via BIC selection also had little appreciable difference. 
+
+# 3 
+
+### (i & ii)
+
+```{r interpet}
+summary(mod_red)
+```
+
+The value for $\beta_{dairy} = -.000005$ means that as dairy spending increases by \$1, the expected customer count per unit revenue (CustCoun/tot) decreases by a factor of $e^{-.000005}$
+
+The value for $\beta_{camera} = -.0000057$ means that as camera spending increases by \$1, the expected customer count per unit revenue (CustCoun/tot) increases by a factor of $e^{-.0000057}$
+
+The value for $\beta_{store70} = -.1561$ means that as compared to store 8, the expected customer count per unit revenue (CustCoun/tot) of store 70 is lower by a factor of $e^{-.1561}$
+
+# 4 
+
+I am going to predict the performance in store 8 around Christmas time. I am going to use the reduced model because I like BIC selection, and want to use the most reduced version possible. 
+
+The first date in the dataset is "1989-11-13", which has a corresponding week of 9. Thus, Christmas ("1989-12-25") is approximately 5 weeks later, so I will use a week value of 14. All other values will be taken to be the average for all of store 8 time. 
+
+```{r pred}
+store_8 <- dt_red[dt_red$store == "8", ]
+store_8 <- subset(store_8, select = -store)
+dt_8 <- colMeans(store_8)
+dt_8$store = as.factor(c("8"))
+
+preds <- predict(mod_red, newdata = dt_8, type = "link", se.fit = TRUE)
+
+# 3. Calculate critical Z-value for 95% confidence
+z_val <- qnorm(0.975)
+
+# 4. Compute lower and upper bounds on the link scale
+link_lwr <- preds$fit - (z_val * preds$se.fit)
+link_upr <- preds$fit + (z_val * preds$se.fit)
+
+pred <- data.frame(Name = c("Estimate"))
+
+# 5. Inverse-link transform back to the response scale (probabilities/counts)
+pred$fit <- mod_red$family$linkinv(preds$fit)
+pred$lwr <- mod_red$family$linkinv(link_lwr)
+pred$upr <- mod_red$family$linkinv(link_upr)
+```
+
+For store 8 on Christmas week, we predict a Customer Count/Total Spending value of between `r pred$lwr` and `r pred$upr`. This means we would realistically expect the ratio to land anywhere within that range. 
+

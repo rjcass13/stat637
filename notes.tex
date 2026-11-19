@@ -110,7 +110,7 @@ $\EX[t(y)] = -\frac{c'(\theta)}{w'(\theta)}$
 
 $Var(t(y)) = \frac{w''(\theta)c'(\theta) - w'(\theta)c''(\theta)}{(w'(\theta)^3)}$
 
-\underline{Example}: Poisson: $f(y; \lambda) = \frac{\lambda^y e^{-\lambda}}{y!} = exp\{yln(\lambda - \lambda - ln(y!))\}$
+\underline{Example}: Poisson: $f(y; \lambda) = \frac{\lambda^y e^{-\lambda}}{y!} = exp\{yln(\lambda) - \lambda - ln(y!)\}$
 
 In this case, $c(\lambda) = -\lambda$ and $w(\lambda) = ln(\lambda)$
 
@@ -275,27 +275,29 @@ The odds change by a factor of $e^{\beta_1}$ when going from one width to a widt
 
 $e^{\beta_1}$ is the odds-ratio of having a satellite for two crabs one unit width difference. "Reversing" it, $e^{\beta_1}$ is the odds-ratio of a crab being one unit wider for a crab that does or does not have a satellite.
 
-\section{Exam Review}
+\section{Overdispersion}
 
-Interval for $\mu$: Get the interval on $\eta$ then transform to $\mu$
+The variance of the data (after accounting for covariates) is more than allowed in the model
 
-4 Requirements for link: 1:1, differentiable, continuous, monotonic
+$SE(\hat{\beta}_{quasi-poisson}) = \sqrt{\hat{\phi}}SE(\hat{\beta}_{poisson})$
 
-Type of residual that scales with the leverage: standardized deviance residuals. Standardized pearson resids. 
+Quasi-Poisson:
 
-p-value for estimated coefs come from Z-dist. 
+$\hat{\beta} \sim N(\beta, \phi(X^{\top}WX)^{-1})$
 
-IWLS iterates over: $(X'WX)^{-1}(X'Wz)$
+\section{Nominal Regression}
 
-Variance of the sufficient statistic: the whole $\frac{w''()C'()...}{}$
+With the $x_i{ij}$ stuff, the i refers to Observartion specific covariates, and the j refers to Category specific covariates. Often the j covariates are non-identifiable. The ij covariates are all combined. 
 
-I need to look into all the tests/deviances, etc. 
+Think of a situation where we have areas. Properties inherent to the areas are the Category specific covariates. Now, in each area we have different units that make a decision. The properties inherent to the units are the Observation specific covariates. Each unit in that area experiences the same area-level properties. 
 
-Method of scoring?? - not needed for test
+We only consider pairs of response categories. Models are fit as odds of picking one category versus some base category. 
 
+\section{Ordinal Regression}
 
-$\hat{\eta} \pm 1.96 \sqrt{X Cov(\hat{\beta})X}$
+Cumulative Logit is the most common
 
+Can also look at: $\frac{P(Y_i \ge j)}{P(Y_i < j)}$. In VGLM, use "family = cumulative(reverse = TRUE)"
 
 
 
