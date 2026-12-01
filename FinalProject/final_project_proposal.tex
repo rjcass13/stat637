@@ -1,0 +1,52 @@
+%\documentclass[twocolumn]{article}\
+\documentclass{article}
+\usepackage{amsmath, amssymb, cancel, mathtools, bm}
+\usepackage[most]{tcolorbox}
+\usepackage[skip=1em,indent=0pt]{parskip}
+\setlength{\parindent}{0pt}
+\newcommand{\svec}[1]{\underset{\sim}{\bm{#1}}} % Vector symbol (tilde under vector)
+\DeclareMathOperator{\EX}{\mathbb{E}} % Expected Value symbol
+\DeclareMathOperator{\ext}{\EX_{\theta}} % Expected Value symbol
+\DeclareMathOperator{\vart}{Var_{\theta}} % Expected Value symbol
+\newcommand{\indep}{\perp\!\!\!\!\perp} % Independence symbol
+\newcommand{\real}{\mathbb{R}} % Simplified 'Reals' indicator
+\newcommand{\pto}{\overset{P}{\to}}
+\newcommand{\asto}{\overset{a.s.}{\to}}
+\newcommand{\rthto}{\overset{L^r}{\to}}
+\newcommand{\dto}{\overset{D}{\to}}
+\newcommand{\xtb}{x^{\top}\svec{\beta}}
+\newcommand{\xitb}{x_i^{\top}\svec{\beta}}
+% Force all aggregate symbols to always put values above/below
+\let\Oldint=\int
+\let\Oldsum=\sum
+\let\Oldprod=\prod
+\let\Oldbigcup=\bigcup
+\let\Oldbigcap=\bigcap
+\let\Oldlim=\lim
+\renewcommand{\int}{\Oldint\limits} 
+\renewcommand{\sum}{\Oldsum\limits} 
+\renewcommand{\prod}{\Oldprod\limits} 
+\renewcommand{\bigcup}{\Oldbigcup\limits} 
+\renewcommand{\bigcap}{\Oldbigcap\limits} 
+\renewcommand{\lim}{\Oldlim\limits} 
+\newcommand{\infint}{\int_{-\infty}^{\infty}}
+\newcommand{\iiddist}{\overset{\mathrm{iid}}{\sim}}
+\newcommand{\inddist}{\overset{\mathrm{ind}}{\sim}}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\newcommand{\boldred}[1]{\textbf{\textcolor{red}{#1}}}
+\usepackage[linktoc=all]{hyperref}
+
+\author{RJ Cass}
+\title{Final Project Proposal}
+
+\begin{document}
+
+\maketitle
+
+For my project I will be investigating how the inflation-adjusted price per piece (USD/piece) of LEGO sets has changed over time. Of particular interest is the effect hat set theme (Star Wars, Harry Potter, etc) has on this trend. 
+
+I will get the data from the package 'brickset' in R which has a record of almost all Lego sets from 1970 to 2025. It has 36 columns, which cover a information such as the release year, first US availablility date, price in USD, pieces in the set, theme of the set, category of the set, and subcategory of the set. To adjust for inflation I will use the following source provided by ChatGPT: https://fred.stlouisfed.org/series/CPIAUCNS. It is a record of the Consumer Price Index, which I can use to adjust the price of a set for the inflation that has occured since a certain reference year. 
+
+My goal is to fit this data using a Gamma GLM. Obviously, this is dependent on fitting the model and checking if it's actually a good fit (while in my mind it makes sense that as the mean increases, the price-per-piece variance also increases), it may not be a large neough effect to warrant a Gamma model, and may be better handled just using an over-dispersion adjustment. MY hope is that my 'Out of Class' application will be examining different diagnostic plots. For most models we've looked at in class the default residual plots usually look very messy and aren't very informative. So, I hope to explore other options that exist. An exmaple is using Quantile residuals which transforms the residuals using the fitted model to better approximate normality. If I can't find good options for that, another out of class application I will explore is fitting an offset which has a coefficient (ie. Price ~ $\beta_0 + \beta_1$log(Pieces)$ + ... $) since that was mentioned in class as something that exists, but we never dug into it. 
+
+\end{document}

@@ -1,0 +1,555 @@
+---
+title: "Final Project"
+author: "RJ Cass"
+format: 
+  pdf:
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=20mm
+      - right=20mm
+execute:
+  echo: false
+  message: false
+  warning: false
+---
+
+
+```{r init}
+suppressPackageStartupMessages(library('statmod'))
+suppressPackageStartupMessages(library('dplyr'))
+suppressPackageStartupMessages(library('knitr'))
+suppressPackageStartupMessages(library('ggplot2'))
+suppressPackageStartupMessages(library('lme4'))
+suppressPackageStartupMessages(library('glmmTMB'))
+suppressPackageStartupMessages(library('DHARMa'))
+suppressPackageStartupMessages(library('patchwork'))
+suppressPackageStartupMessages(library('splines'))
+data("legosets", package = "brickset")
+```
+
+# Introduction
+
+I am a huge fan of legos: I spend an embarrasing amount of, if not money, at least time, at the Lego store in the University Place Mall. Throughout my life I have amassed a decently sized lego collection, starting with Star Wars legos as a child and branching out to other 'genres' as an adult. Growing up I identified that approximately $1 for every 10 pieces in a set was a reasonable guideline for set price. However, as time has passed and I have branched out into other themes of Legos, I have noticed a lot of deviance from that rule I developed. I want to explore whether 10 pieces per dollar is still a reasonable estimate for Legos (after adjusting for inflation), and whether this changes for certain themes (espcially trademarked themes like Star Wars and Harry Potter). I also want to develop a model to predict set prices for upcoming Lego sets. 
+
+# Data
+
+```{r data}
+# Remove NAs from the dataset
+lego <- subset(
+  legosets,
+  is.finite(US_retailPrice) & US_retailPrice > 0 &
+  is.finite(pieces) & pieces >= 20 &
+  is.finite(year) & year >= 2005 & !is.na(category) &
+  !(theme %in% c(
+    'Power Function', 'Powered Up', 'Trains', 
+    'Books', 'Education', 'Collectable Minifigures', 
+    'Serious Play', 'Duplo'))
+)
+
+# Clean specific columns
+lego$minifigs[is.na(lego$minifigs)] <- 0
+lego$themeGroup[lego$themeGroup != 'Licensed'] <- 'Other'
+lego <- lego %>%
+  mutate(theme = case_when(
+    theme == "Star Wars" ~ "Star Wars",
+    theme == "Harry Potter" ~ "Harry Potter",
+    theme == "City" ~ "City",
+    theme == "Ninjago" ~ "Ninjago",
+    theme == "Marvel Super Heroes" ~ "Marvel",
+    theme == "DC Comics Super Heroes" ~ "DC",
+    .default = "Other"
+  ))
+
+# Download monthly CPI data for inflation adjustment
+cpi_monthly <- read.csv(
+  "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS"
+)
+
+cpi_annual <- cpi_monthly |>
+  mutate(
+    year = as.integer(format(as.Date(observation_date), "%Y")),
+    CPIAUCNS = as.numeric(CPIAUCNS)
+  ) |>
+  group_by(year) |>
+  summarise(
+    cpi = mean(CPIAUCNS, na.rm = TRUE),
+    months_available = sum(!is.na(CPIAUCNS)),
+    .groups = "drop"
+  )
+
+reference_year <- 2005
+reference_cpi <- cpi_annual$cpi[
+  cpi_annual$year == reference_year
+]
+
+lego <- lego |>
+  left_join(cpi_annual, by = "year") |>
+  mutate(
+    ppp = US_retailPrice / pieces,
+    price_adj = US_retailPrice * reference_cpi / cpi,
+    ppp_adj = price_adj / pieces
+  )
+
+lego$year <- lego$year - 2005
+
+# Select only relevant columns
+lego <- lego %>%
+  select(c(US_retailPrice, ppp, price_adj, ppp_adj, pieces, year, minifigs, themeGroup, theme)) %>%
+  rename(price = US_retailPrice, category = themeGroup) %>% 
+  mutate(across(c(theme, category), as.factor)) %>%
+  droplevels() %>% 
+  mutate(
+    theme = relevel(theme, ref = "Other"),
+    category = relevel(category, ref = "Other")
+  )
+```
+
+### Data Description
+
+I will be using the Lego set data provided in the 'brickset' library in R which includes information about Lego sets from 1970 through 2025. Among the included fields are Price (USD), Pieces, Minifigures, Release Year, Theme, and various other categorization fields. 
+
+To account for inflation over my lifetime, I will use the Federal Reserve Bank of St. Louis (FRED) Consumer Price Index (CPI) dataset (available at the following URL: https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS) to adjust prices according to a baseline year, such that the price of sets each year are directly comparable. 
+
+This data set needed a significant amount of cleaning. Much of the older data lacks important pieces of information, such as the number of pieces in the set, etc. The beginning of extensive set accuracy begins in 2005, which is a reasonable place to start since I was 8 at the time and that's when I really started to get interested in Legos. Thus, I cut off the data from before 2005 which removed most of the entries with bad data. There are also several types of sets which I am not interested in exploring which are not readily comparable to the sets targeted by my analysis. These sets include any 'Power' sets (ie. Mindstorms, etc.), Trains, Books, and Education theme sets, as well as any small one-off sets (such as individual minifigures). To remove these, I excluded any sets in those themes, as well as any sets with less than 20 pieces. These conditions removed the sets that I identified as not being part of the target comparison. 
+
+I also performed several transformations on the data. The dataset has a field called 'themeGroup' that indicates which over-arching type of lego design the set belongs to. In the context of my analysis, I am really only interested in the 'Licensed' category which indicates a set came from 3rd party IP, such as Star Wars, Harry Potter, etc. Thus, I changed that field to just be an indicator for 'Licensed' or not (1/0) and renamed it 'Category'. The dataset also has a field for 'theme' which indicates which aristic theme the set belongs to, including things such as licensed IP, but also things like Lego City, Ninjago, etc. Of these, I am primarily interested in what I identify as the 'Big 6': Star Wars, Harry Potter, Marvel, DC, Ninjago, and City. Thus, I changed this field to just indicate those 6 categories while all other categories are labelled 'Other'. I also centered 'Year' to have 2005 as year 0. 
+
+A summary of the dataset is provided in @tbl-var_descr and @tbl-discr_vars. 
+
+| Variable | Description |
+|:------:|:----------------|
+| Price Per Piece (ppp) | Price per piece at time of release in USD |
+| Price per Piece Adjusted (ppp_adj) | Price per piece at time of release in USD adjusted for inflation (2005 baseline) |
+| Year | Years since 2005 of release date |
+| Minifigs | Number of minifigures included in the set |
+| Theme | Simplified set theme, limited to the big 6 themes and 'Other' |
+| Category | Indicator of whether the set is from a Licensed theme or not |
+
+: Description of the variables used {#tbl-var_descr}
+
+```{r tbl-cont_var}
+#| tbl-cap: "Summary statistics of continuous variables"
+kable(summary(lego[, c('ppp', 'ppp_adj', 'year', 'minifigs')], digits = 2))
+```
+
+```{r tbl-discr_vars}
+#| tbl-cap: "Summary of Discrete Variables"
+#| tbl-subcap: 
+#|   - "Sets by Theme"
+#|   - "Sets by Category"
+#| layout-ncol: 2
+#| tbl-pos: "H"
+
+kable(table(lego[, 'theme']), col.names = c("theme", "Freq"))
+
+kable(table(lego[, 'category']), col.names = c("category", "Freq"))
+```
+
+### Exploratory Data Analysis
+
+Upon exploring the data, we identified a few interesting features that will be important for the model. First is the general trend of Price per Piece over time. It actually appears that the general trend for average Price per Piece is decreasing over time (see @fig-ppp_year), likely due to the higher-then-average cost sets in the early 2000s. 
+
+```{r fig-ppp_year}
+ggplot(data = lego, aes(x = year, y = ppp_adj)) + 
+  geom_point() + 
+  geom_smooth(method = "lm") +
+  labs(title = 'Adjusted Price per Piece  over Time', x = 'Years since 2005', y = 'Adjusted Price per Piece ($)')
+```
+
+The second feature on note is the interaction between minifigures and theme. While the general trend for minifigures is roughly flat (doesn't appear to change much), the effect of minifigures changes a lot depending on the theme, as shown in @fig-ppp_theme_minifig. We see that Ninjago and DC in particular have a decreasing Price per Piece as minifugures increases. I will need to include this interaction term in my model. This figure also highlights the effect of minifigures, where at low minifigure counts the Adjusted Price per Piece has a higher mean, but also higher variability. This means we should look into account for over dispersion in minifigures, as well as tranform it. 
+
+```{r fig-ppp_theme_minifig}
+#| fig-cap: "Fit of Adjusted Price per Piece by Minifigs and Theme"
+#| fig-subcap:
+#|   - "Untransformed"
+#|   - "Log-transformed"
+#| layout-ncol: 2
+
+ggplot(data = lego, aes(x = minifigs, y = ppp_adj, color = theme)) + 
+  geom_point() + 
+  geom_smooth(method = "lm") +
+  labs(title = 'Adjusted Price per Piece by Minifigure', x = 'Minifigs', y = 'Adjusted Price per Piece ($)')
+
+ggplot(data = lego, aes(x = log(minifigs), y = log(ppp_adj), color = theme)) + 
+  geom_point() + 
+  geom_smooth(method = "lm") +
+  labs(title = 'Adjusted Price per Piece by Minifigure', x = 'log(Minifigs)', y = 'log(Adjusted Price per Piece ($))')
+```
+
+The third feature I believe is important is the different variability amongst the different themes, as shown in @fig-ppp_theme. Between the Big 6 themes, it appears that Ninjago has a larger variability in the Price per Piece, while the Harry Potter sets are generally fairly consistent in Price per Piece. The 'Other' category has the largest amount of variance. As such as I will need to account for this heterskedasticity in the model. 
+
+```{r fig-ppp_theme}
+ggplot(data = lego, aes(x = theme, y = ppp_adj)) + 
+  geom_boxplot() + 
+  labs(title = 'Adjusted Price per Piece by Theme', x = 'Theme', y = 'Adjusted Price per Piece ($)')
+```
+
+The final feature of importance I identified is the relationship between 'Pieces' and 'Adjusted Price per Piece'. @fig-ppp_pieces shows the untransformed relationship from which it is clear that some transformation is needed. The second plot shows the log-transform of both variables indicating that is a much cleaner fit. As such I will use the log-transform of pieces in the model. There is also an indication that there may be some heteroskedasticity which I will also include in the model. 
+
+```{r fig-ppp_pieces}
+#| fig-cap: "Fit of Adjusted Price per Piece by Pieces"
+#| fig-subcap:
+#|   - "Untransformed"
+#|   - "Log-transformed"
+#| layout-ncol: 2
+
+ggplot(data = lego, aes(x = pieces, y = ppp_adj)) + 
+  geom_point() + 
+  labs(title = 'Adjusted Price per Piece by Pieces', x = 'Pieces', y = 'Adjusted Price per Piece ($)')
+
+ggplot(data = lego, aes(x = log(pieces), y = log(ppp_adj))) + 
+  geom_point() + 
+  labs(title = 'log(Adjusted Price per Piece) by log(Pieces)', x = 'log(Pieces)', y = 'log(Adjusted Price per Piece ($))')
+```
+
+# Model
+
+```{r models}
+mod <- glmmTMB(
+  log(ppp_adj) ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ theme + log(pieces) + log1p(minifigs),
+  data = lego,
+  family = t_family(link = "identity")
+)
+
+mod_gamma <- glmmTMB(
+  ppp_adj ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ theme + log(pieces) + log1p(minifigs),
+  data = lego,
+  family = Gamma(link = "log")
+)
+
+mod_lnorm <- glmmTMB(
+  ppp_adj ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ theme + log(pieces) + log1p(minifigs),
+  data = lego,
+  family = lognormal(link = "log")
+)
+```
+
+To determine the best model to use, I fit three models with different random components: a Gamma distribution, a Log-Normal distribution, and a Student-T distribution (with a log-transform on the response). In each model I fit linear effects on all variables with an interaction between Minifigs and Theme. To compare the models I looked at the QQ plot of the residuals from each model: as shown in @fig-qq_comp, the Student-T distribution resulted in a much cleaner QQ Plot, so I decided to use that as the basis for the model.
+
+```{r fig-qq_comp, fig.height = 4, fig.width = 4}
+#| fig-cap: "DHARMa QQ-Plot Comparison Across Each Distributions"
+#| fig-subcap:
+#|   - "Gamma (log link)"
+#|   - "Log-Normal"
+#|   - "Student-t (log scale)"
+#| layout-ncol: 3
+res <- simulateResiduals(mod, n = 1000)
+res_gamma <- simulateResiduals(mod_gamma, n = 1000)
+res_lnorm <- simulateResiduals(mod_lnorm, n = 1000)
+
+# The extra conditions just hide the extra text added to the plots
+plotQQunif(res_gamma, testUniformity = FALSE, testOutliers = FALSE, testDispersion = FALSE)
+plotQQunif(res_lnorm, testUniformity = FALSE, testOutliers = FALSE, testDispersion = FALSE)
+plotQQunif(res, testUniformity = FALSE, testOutliers = FALSE, testDispersion = FALSE)
+```
+
+### Model Definition
+
+Given the features identified in exploration, I fit the following model: 
+
+$$
+\begin{aligned}
+Y_i &= \log(\text{ppp\_adj}_i) \sim t_{\nu}(\mu_i, \sigma^2_i) \\[6pt]
+&\textbf{Mean} \\
+g(\mu_i) &= \mathbf{E}[\log(\text{ppp\_adj}_i)] = \mu_i = \eta_i \\
+\eta_i &= \beta_0 + \beta_1 \text{Year}_i + \beta_{2} \text{Category}_i + \beta_3 \log(\text{Pieces}_i) + \beta_4 \log(\text{Minifigs}_i + 1) \\
+&\quad + \sum_{j=2}^7 \beta_{5,j} \text{Theme}_{i,j} + \sum_{j=2}^7 \beta_{6,j} \big(\log(\text{Minifigs}_i + 1) \times \text{Theme}_{i,j}\big) \\[6pt]
+&\textbf{Dispersion} \\
+h(\sigma_i) &= \log(\sigma_i) = \xi_i \\
+\xi_i &= \gamma_0 + \sum_{j=2}^7 \gamma_{1,j} \text{Theme}_{i,j} + \gamma_2 \log(\text{Pieces}_i) + \gamma_3 \log(\text{Minifigs}_i + 1)
+\end{aligned}
+$$
+
+
+where $Year_i, Category_i, Minifigs_i, Pieces_i$ are the value of that variable for the $i^{th}$ Lego set, $Theme_{i,j}$ is a series of indicator variables showing which Theme the Lego set is in, and $Minifigs_i \times Theme_{i,j}$ is the interaction of the theme and minifigs. The dispersion parameter $\sigma_i$ depends on theme, pieces, and minifigs and has a shared intercept between all values, but a different slope for each combination. 
+
+```{r anova_disp}
+mod_homosked <- glmmTMB(
+  log(ppp_adj) ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ 1,
+  data = lego,
+  family = t_family(link = "identity")
+)
+
+mod_disp_theme <- glmmTMB(
+  log(ppp_adj) ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ theme,
+  data = lego,
+  family = t_family(link = "identity")
+)
+
+mod_disp_theme_pieces <- glmmTMB(
+  log(ppp_adj) ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ theme + log(pieces),
+  data = lego,
+  family = t_family(link = "identity")
+)
+
+mod_disp_theme_minifigs <- glmmTMB(
+  log(ppp_adj) ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ theme + log1p(minifigs),
+  data = lego,
+  family = t_family(link = "identity")
+)
+
+mod_disp_pieces_minifigs <- glmmTMB(
+  log(ppp_adj) ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ log(pieces) + log1p(minifigs),
+  data = lego,
+  family = t_family(link = "identity")
+)
+
+anova1 <- anova(mod, mod_homosked)
+anova2 <- anova(mod, mod_disp_theme)
+anova3 <- anova(mod, mod_disp_theme_pieces)
+anova4 <- anova(mod, mod_disp_theme_minifigs)
+anova5 <- anova(mod, mod_disp_theme_minifigs)
+anova6 <- anova(mod, mod_disp_pieces_minifigs)
+```
+
+To determine if the dispersion adjustments for each variable adds signficant information, I perfomed a Likelihood Ratio Test (LRT) of the full model versus a model with each combination of dispersion parameters (from no dispersion up to all 2 way combinations). In each LRT I found the added dispersion parameter to be significant, so I will retain the full model with all dispersion parameters. 
+
+### Model Diagnostics
+
+To evaluate model fit I examined the DHARMa Quantile residuals as shown in @fig-resid_plot. In the case of factor variables, we expect each box plot to represent a uniform distribution: inner box from .25 to .75 and a center line at .5 with tails out to 0 and 1. For the continous variables we expect to see straight lines across each quartile (.25, .5, .75).
+
+The model fit appears to be consistent across all categories and themes. We do see some S-shaped behavior in the 'Year' residuals, but a relatively clean fit on minifigs. While we could improve the year residuals by fitting something like a spline or a quadratic, both options would affect predictions for years outside of the provided dataset (such as 2026) which I want to avoid. 
+
+```{r fig-resid_plot}
+#| fig-cap: "DHARMa Quantile Residuals Comparison Across Each Variable"
+#| fig-subcap:
+#|   - "Theme"
+#|   - "Category"
+#|   - "Year"
+#|   - "Minifigs"
+#| layout-ncol: 2
+
+df_res = data.frame(
+  theme = lego$theme,
+  category = lego$category, 
+  minifigs_rank = rank(lego$minifigs) / length(lego$minifigs),
+  year_rank = rank(lego$year) / length(lego$year),
+  resid = res$scaledResiduals
+)
+
+# Theme
+ggplot(df_res, aes(x = theme, y = resid)) +
+  geom_hline(yintercept = c(0.25, 0.5, 0.75), linetype = "dashed", color = "gray50") +
+  geom_boxplot(fill = "steelblue", alpha = 0.7, outlier.alpha = 0.3) +
+  labs(
+    title = "Residuals by Theme",
+    x = "Theme",
+    y = "DHARMa Quantile Residual"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+
+# Category
+ggplot(df_res, aes(x = category, y = resid)) +
+  geom_hline(yintercept = c(0.25, 0.5, 0.75), linetype = "dashed", color = "gray50") +
+  geom_boxplot(fill = "steelblue", alpha = 0.7, outlier.alpha = 0.3) +
+  labs(
+    title = "Residuals by Category",
+    x = "Category",
+    y = "DHARMa Quantile Residual"
+  ) +
+  theme_bw(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+ggplot(df_res, aes(x = year_rank, y = resid)) +
+  geom_hline(yintercept = c(0.25, 0.50, 0.75), linetype = "dashed", color = "gray50") +
+  geom_point(alpha = 0.25, size = 1.2, color = "gray30") +
+  geom_quantile(
+    quantiles = c(0.25, 0.50, 0.75),
+    formula = y ~ ns(x, df = 4),
+    color = "steelblue",
+    linewidth = 2
+  ) +
+  scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.25, 0.50, 0.75, 1)) +
+  labs(
+    title = "Residuals by Year",
+    x = "Year (rank transformed)",
+    y = "DHARMa Quantile Residual"
+  ) +
+  theme_bw(base_size = 13)
+
+
+ggplot(df_res, aes(x = minifigs_rank, y = resid)) +
+  geom_hline(yintercept = c(0.25, 0.50, 0.75), linetype = "dashed", color = "gray50") +
+  geom_point(alpha = 0.25, size = 1.2, color = "gray30") +
+  geom_quantile(
+    quantiles = c(0.25, 0.50, 0.75),
+    formula = y ~ ns(x, df = 2),
+    color = "steelblue",
+    linewidth = 2
+  ) +
+  scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.25, 0.50, 0.75, 1)) +
+  labs(
+    title = "Residuals by Minifigs",
+    x = "Minifigs (rank transformed)",
+    y = "DHARMa Quantile Residual"
+  ) +
+  theme_bw(base_size = 13)
+```
+
+
+### Model/Parameter Interpretation
+
+The estimated parameters are given in @tbl-lin_coefs (the linear coefficients) and @tbl-disp_coefs (the dispersion coefficients).
+
+```{r tbl-lin_coefs}
+#| tbl-cap: "Linear Parameter Coefficients"
+coefs <- summary(mod)$coefficients 
+kable(coefs$cond, digits = 3)
+```
+
+The linear coefficients are interpreted as expected in OLS regression. As expected from the EDA, the coefficient for Year is negative: this indicates that as time has progressed throughout my lifetime, the log-expected price per piece of lego sets has decreased. A surprise to me is that of all themes, Ninjago is the theme that has the highest change in Price per Piece when compared to 'Other' themes: a value of .245 means that Ninjago sets have an average log-Price per Piece of $.245 more than the 'Other' theme. 
+
+The most interesting feature in my opinion is which interactions are identified as significant. The model indicates that the interaction between minifigs and the themes 'City' and 'Ninjago' are significant, while the others aren't. Looking at the overall effect of minifigs we see a positive coefficient meaning as the number of minifigs increases, so does the expected Price per Piece. The interaction slope for City is also positive, meaning this effect is further compounded within the City theme (the added cost of more minifigures in city sets is even greater than in other themes). However, this slope is negative in the Ninjago theme (and actually larger than the base minifigure effect) meaning that in Ninjago we actually see a decreasing Price per Piece as minifgures increases. 
+
+```{r tbl-disp_coefs}
+#| tbl-cap: "Dispersion Parameter Coefficients"
+kable(coefs$disp, digits = 3)
+```
+
+The dispersion coefficients are interpreted in relation to the amount of variability we expect at given covariate values. Negative values for all themes (other than Ninjago) means that for all those themes we expect less variability in Price per Piece when compared to sets in the 'Other' theme. The negative coefficients for pieces and minifigs indicates that as pieces and minifigs increase, we expect less variability in the Price per Piece. This makes sense based on what was shown in the EDA where there is larger variability at lower numbers of minifgs or pieces. 
+
+### Predictions
+
+To get a feel for how the model performs in predicting Price per Piece in new sets I selected a few sets of interest from 2026. I selected the 2026 Death Star (the first set to cost $1000), the Hubble Telescope (my favorite set from 2026), the Kiss - Gustav Klimt art piece (top of my wife's 'want to buy' list), the Dubmledore Book Nook (top of my 'want to buy' list), and the Sagrada Familia (the most complex set I've seen in a while). The predicted Price per Piece of each set is shown in @fig-preds. While each prediction is somewhat lower than the true value, the interals do cover each true value. 
+
+```{r fig-preds}
+sets_2026 <- data.frame(
+  set_name = c('Death Star', 'Hubble', 'Sagrada Familia', 'Kiss - Klimt', 'BookNook - Dumbledore'), 
+  price = c(999.99, 139.99, 799.99, 299.99, 129.99), 
+  year = c(2026, 2026, 2026, 2026, 2026), 
+  category = c('Licensed', 'Licensed', 'Other', 'Licensed', 'Licensed'), 
+  pieces = c(9023, 1252, 12060, 4000, 1182), 
+  theme = c('Star Wars', 'Other', 'Other', 'Other', 'Harry Potter'), 
+  minifigs = c(38, 1, 0, 0, 2)
+)
+
+cpi_2026 <- cpi_annual$cpi[cpi_annual$year == 2026]
+
+sets_2026 <- sets_2026 |>
+  mutate(
+    cpi = cpi_2026,
+    ppp = price / pieces,
+    price_adj = price * reference_cpi / cpi,
+    ppp_adj = price_adj / pieces
+  )
+
+sets_2026$year <- sets_2026$year - 2005
+
+# Select only relevant columns
+sets_2026 <- sets_2026 %>%
+  select(c(set_name, price, ppp, price_adj, ppp_adj, pieces, year, minifigs, category, theme)) %>%
+  mutate(
+    theme = factor(theme, levels = levels(lego$theme)),
+    category = factor(category, levels = levels(lego$category))
+  )
+
+# Get predicted linear aspects
+p_cond <- predict(mod, newdata = sets_2026, type = "link", se.fit = TRUE)
+
+# Get predicted dispersion aspects
+sigma_disp <- predict(mod, newdata = sets_2026, type = "disp")
+
+# Get the degrees of freedom (nu) for t_family
+# In glmmTMB, the extra family parameter is stored on the log scale in betadisp/psi
+nu <- exp(mod$fit$par["psi"]) 
+
+# Combine all predicted pieces
+total_scale <- sqrt(p_cond$se.fit^2 + sigma_disp^2)
+
+# Get 95% prediction intervals using qt() and exponentiate
+t_crit <- qt(0.975, df = nu)
+
+preds <- data.frame(
+  fit = exp(p_cond$fit),
+  lwr = exp(p_cond$fit - t_crit * total_scale),
+  upr = exp(p_cond$fit + t_crit * total_scale)
+)
+
+sets_2026 <- bind_cols(sets_2026, preds)
+
+sets_2026 %>%
+  ggplot(aes(x = reorder(set_name, ppp_adj))) +
+  geom_linerange(aes(ymin = lwr, ymax = upr), color = "steelblue", alpha = 0.6, lwd = 1) +
+  geom_point(aes(y = fit), color = "steelblue", size = 3) +
+  geom_point(aes(y = ppp_adj), color = "firebrick", size = 4, shape = 18) +
+  labs(
+    title = "2026 LEGO Sets: 95% Prediction Intervals vs. Actual Values",
+    subtitle = "Blue Circle: Predicted & 95% PI - Red Diamond: Actual Adj. PPP",
+    x = "LEGO Set",
+    y = "Adjusted Price Per Piece ($)"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 30, hjust = .5, vjust = 1)
+  )
+```
+
+### Expected Price per Piece 
+
+To answer the question of whether 10 Piece per Dollar is still a reasonable estimate for the cost of a set, I fit the same model used above but with a response variable of Price per Piece (unadjusted). I generated the predict Price per Piece interval on all 2025 sets as shown in @fig-mod_unadj. As can be seen in the figure, while the actual Price per Sets does vary, the model indicates that yes, \$.1 is a reasonable expectation of cost for a new set, even with the current actual value of the dollar, though the variability is quite large. 
+
+```{r fig-mod_unadj}
+mod_unadj <- glmmTMB(
+  log(ppp) ~ year + category + log(pieces) + log1p(minifigs) * theme,
+  dispformula = ~ theme + log(pieces) + log1p(minifigs),
+  data = lego,
+  family = t_family(link = "identity")
+)
+
+sets_2025 <- lego[lego$year == 20, ]
+
+# Get predicted linear aspects
+p_cond_2025 <- predict(mod_unadj, newdata = sets_2025, type = "link", se.fit = TRUE)
+
+# Get predicted dispersion aspects
+sigma_disp_2025 <- predict(mod_unadj, newdata = sets_2025, type = "disp")
+
+# Get the degrees of freedom (nu) for t_family
+# In glmmTMB, the extra family parameter is stored on the log scale in betadisp/psi
+nu_2025 <- exp(mod_unadj$fit$par["psi"]) 
+
+# Combine all predicted pieces
+total_scale_2025 <- sqrt(p_cond_2025$se.fit^2 + sigma_disp_2025^2)
+
+# Get 95% prediction intervals using qt() and exponentiate
+t_crit_2025 <- qt(0.975, df = nu_2025)
+
+preds_2025 <- data.frame(
+  fit = exp(p_cond_2025$fit),
+  lwr = exp(p_cond_2025$fit - t_crit_2025 * total_scale_2025),
+  upr = exp(p_cond_2025$fit + t_crit_2025 * total_scale_2025)
+)
+
+sets_2025 <- bind_cols(sets_2025, preds_2025)
+
+sets_2025[sets_2025$pieces < 3000, ] %>%
+  ggplot(aes(x = pieces)) +
+  geom_linerange(aes(ymin = lwr, ymax = upr), color = "steelblue", alpha = 0.6, lwd = 1) +
+  geom_point(aes(y = fit), color = "steelblue", size = 3) +
+  geom_point(aes(y = ppp), color = "firebrick", size = 2.5, shape = 18) +
+  labs(
+    title = "2025 LEGO Sets: 95% Prediction Intervals vs. Actual Values",
+    subtitle = "Blue Circle: Predicted & 95% PI - Red Diamond: Actual PPP",
+    x = "Pieces",
+    y = "Price Per Piece ($)"
+  ) +
+  theme_minimal()
+```
+
+# Conclusion
+
+I used the brickset Lego data to identify to investigate whether $.1 per piece is a reasonable expected cost for a Lego set, and whether I could build a model to accurately predict the cost of new sets. I identified that yes, despite inflation, \$.1 is still a reasonable expected cost for a new Lego set. I also developed a model that was able to capture the true Price per Piece cost of new Lego sets within its prediction intervals 100% of the time. 
+
+
+

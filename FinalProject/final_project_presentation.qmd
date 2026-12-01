@@ -1,0 +1,72 @@
+---
+title: "Final Project"
+author: "RJ Cass"
+format: 
+  beamer
+---
+
+
+```{r init}
+suppressPackageStartupMessages(library('statmod'))
+suppressPackageStartupMessages(library('dplyr'))
+data("legosets", package = "brickset")
+
+# Remove NAs from the dataset
+lego <- subset(
+  legosets,
+  is.finite(US_retailPrice) & US_retailPrice > 0 &
+  is.finite(pieces) & pieces > 0 &
+  is.finite(year) & !is.na(category)
+)
+
+# Download monthly CPI data for inflation adjustment
+cpi_monthly <- read.csv(
+  "https://fred.stlouisfed.org/graph/fredgraph.csv?id=CPIAUCNS"
+)
+
+cpi_annual <- cpi_monthly |>
+  mutate(
+    year = as.integer(format(as.Date(observation_date), "%Y")),
+    CPIAUCNS = as.numeric(CPIAUCNS)
+  ) |>
+  group_by(year) |>
+  summarise(
+    cpi = mean(CPIAUCNS, na.rm = TRUE),
+    months_available = sum(!is.na(CPIAUCNS)),
+    .groups = "drop"
+  )
+
+reference_year <- 2025
+reference_cpi <- cpi_annual$cpi[
+  cpi_annual$year == reference_year
+]
+
+lego_adjusted <- legosets |>
+  left_join(cpi_annual, by = "year") |>
+  mutate(
+    price_adjusted = US_retailPrice * reference_cpi / cpi,
+    price_per_piece_adjusted = if_else(
+      pieces > 0,
+      price_adjusted / pieces,
+      NA_real_
+    )
+  )
+
+lego_adjusted$category <- droplevels(factor(lego_adjusted$category))
+
+gammod <- glm(
+  price_per_piece_adjusted ~ year * category,
+  family = Gamma(link = "log"),
+  data = lego_adjusted
+)
+
+qres.gamma(gammod)
+plot(gammod)
+```
+
+# Introduction
+
+Use **inflation-adjusted dollars** so a nominal price change isn’t mistaken for a change in real cost. The BLS publishes annual CPI-U data that can be used to convert launch prices to a common year’s dollars.
+
+
+For the analysis, describe missing-price coverage, show exploratory plots by year and theme, fit the GAM, then discuss its diagnostics and estimated trends. Note that the dataset records **retail price at launch**, so your conclusions would concern launch prices, not current resale prices.

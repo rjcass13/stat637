@@ -1,0 +1,112 @@
+---
+title: "HW8.2"
+author: "RJ Cass"
+format: 
+  pdf:
+    geometry:
+      - top=25mm
+      - bottom=25mm
+      - left=20mm
+      - right=20mm
+---
+
+```{r init}
+suppressPackageStartupMessages(library('dplyr'))
+suppressPackageStartupMessages(library('knitr'))
+suppressPackageStartupMessages(library('lme4'))
+suppressPackageStartupMessages(library('VGAM'))
+
+dt <- data.frame(
+    Treatment = c(rep('CEF', 44), rep('AMO', 31)), 
+    Age = c(rep('<2', 18), rep('2-5', 22), rep('>=6', 4), rep('<2', 15), rep('2-5', 9), rep('>=6', 7)),
+    EarsClear = c(
+        rep(0, 8), rep(1, 2), rep(2, 8), 
+        rep(0, 6), rep(1, 6), rep(2, 10), 
+        rep(0, 0), rep(1, 1), rep(2, 3), 
+        rep(0, 11), rep(1, 2), rep(2, 2), 
+        rep(0, 3), rep(1, 1), rep(2, 5), 
+        rep(0, 1), rep(1, 0), rep(2, 6)
+    )
+)
+
+dt <- dt %>%
+    mutate(across(c(Treatment, Age), as.factor))
+```
+
+# 1
+
+### (a)
+
+```{r q1_a}
+mod_q1_a <- lm(EarsClear ~ Treatment + Age, data = dt)
+mod_q1_a_summ <- summary(mod_q1_a)
+kable(round(mod_q1_a_summ$coefficients, 3))
+```
+
+Comparing the two treatments, when using CEF we would expect on average .277 more ears to be clear compared to those using AMO. However, this effect is not indicated to be significant. Looking at age, it looks like the older a child is, we expect the average number of clear ears to increase. 
+
+### (b)
+
+```{r q1_b}
+dt1 <- data.frame(
+    Child = rep(1:75, each = 2),
+    Treatment = c(rep('CEF', 88), rep('AMO', 62)), 
+    Age = c(rep('<2', 36), rep('2-5', 44), rep('>=6', 8), rep('<2', 30), rep('2-5', 18), rep('>=6', 14)),
+    Ear = rep(c('Left', 'Right'), 75),
+    Clear = c(
+        rep(c(0, 0), 8), rep(c(1, 0), 2), rep(c(1, 1), 8), 
+        rep(c(0, 0), 6), rep(c(1, 0), 6), rep(c(1, 1), 10), 
+        rep(c(0, 0), 0), rep(c(1, 0), 1), rep(c(1, 1), 3), 
+        rep(c(0, 0), 11), rep(c(1, 0), 2), rep(c(1, 1), 2), 
+        rep(c(0, 0), 3), rep(c(1, 0), 1), rep(c(1, 1), 5), 
+        rep(c(0, 0), 1), rep(c(1, 0), 0), rep(c(1, 1), 6)
+    )
+)
+
+mod_q1_b <- glmer(Clear ~ Age + Treatment + (1|Child), family = binomial, data = dt1)
+mod_q1_b_summ <- summary(mod_q1_b)
+
+BIC(mod_q1_a)
+BIC(mod_q1_b)
+
+kable(round(mod_q1_b_summ$coefficients, 3))
+```
+
+We once again see that CEF on average improves the recovery of ears. However, this effect is again not significant so we would conclude there is no difference. This model has a lower BIC than the first model so it does appear to fit the data better (as expected). 
+
+### (c)
+
+I will fit a random effect on the Age, because we could want to generalize this to other age groups. 
+
+```{r q1_c}
+mod_q1_c <- glmer(Clear ~ Treatment + (1|Age) + (1|Child), family = binomial, data = dt1)
+
+mod_q1_c_summ <- summary(mod_q1_c)
+
+BIC(mod_q1_c)
+
+kable(round(mod_q1_c_summ$coefficients, 3))
+```
+
+This model has a worse BIC than the original Random Effects model, and is more complicated, thus I prefer the original Mixed Model. This one also shows the same effect on CEF, and also indicates it is not significant. 
+
+### (d)
+
+```{r q1_d}
+mod_q1_d <- vglm(EarsClear ~ Age + Treatment, family='multinomial', data = dt)
+
+mod_q1_d_summ <- summary(mod_q1_d)
+
+BIC(mod_q1_d)
+
+kable(round(mod_q1_d_summ@coef3, 3))
+```
+
+The BIC of this model is even lower than the previously fit models. However, the interpretation of the coefficients is tougher. We now have more than double the cofficients, and each needs to be interpreted against the base response of 0 ears clear. 
+
+I still like the model in part (b) just due to its simplicity, though depending how detailed of an understanding we wanted, I may prefer this model. 
+
+# 2
+
+While this approach is a good way to think about the data, it is missing an important physical property about the data: ears on the same individual likely react in similar ways, and that behavior should not be ignored. Effectively, when we learn something about one ear, we learn something about the other ear on that same person. Another way of thinking about it is that we don't get as much information from the second ear on a person as we did on the first. So though we have 150 rows in the dataset, our actual 'new information' value is less than that.  A regular logistic regression ignores this interaction and results in estimates that are 'too confident', meaning our confidence and prediction intervals are too small, our p-values are too low, and we are at risk of finding significance where there is none. I instead recommend a 'Mixed Model' where we include a specific item called a 'Random Effect' on the children which accounts for the correlation between measurements on the same person (ie. the 2 ears). 
+

@@ -43,7 +43,7 @@
 
 \section{Log Linear Models}
 
-Assume binary outcome with only factor level covariates (variables $X1 and X2$ with I and J levels). $\EX[Y_{ij}] = \mu_{ij} = n x_{ij}$ (where $x_{ij}$ is the proportion in the contigency table). Primarily useful for relationships among > 2 categorical response variables. 
+Assume binary outcome with only factor level covariates (variables $X1 and X2$ with I and J levels). $\EX[Y_{ij}] = \mu_{ij} = n x_{ij}$ (where $x_{ij}$ is the proportion in the contigency table). Primarily useful for relationships among $> 2$ categorical response variables. 
 
 Two Covariates: 
 
@@ -55,7 +55,7 @@ Does not depend on $i$ (no interaction)
 
 Saturated Model: $ln(\mu_{ij}) = ln(n) + ln(\pi_{i\cdot}) + ln(\pi_{\cdot j}) = \lambda + \lambda_i^{x_1} + \lambda_j^{x_2} + \lambda_{ij}^{x_1x_2}$
 
-Interpretation: Log odds of level 2 vs level 1 of binary var: $ln(\frac{\pi}{1-\pi}) = \lambda + \lambda_i^{x_1} + \lambda_2^{x_2} + \lambda_{i2}^{x_1x_2} - (\lambda + \lambda_i^{x_1} + \lambda_1^{x_2} + \lambda_{i1}^{x_1x_2}) = (\lambda_2^{x_2} - \lambda_1^{x_2}) + (\lambda_{i2}^{x_1x_2} - \lambda_{i1}^{x_1x_2}) \implies logit(\pi) = \beta_0 = \beta_i$
+Interpretation: Log odds of level 2 vs level 1 of binary var: $ln(\frac{\pi}{1-\pi}) = \lambda + \lambda_i^{x_1} + \lambda_2^{x_2} + \lambda_{i2}^{x_1x_2} - (\lambda + \lambda_i^{x_1} + \lambda_1^{x_2} + \lambda_{i1}^{x_1x_2}) = (\lambda_2^{x_2} - \lambda_1^{x_2}) + (\lambda_{i2}^{x_1x_2} - \lambda_{i1}^{x_1x_2}) \implies logit(\pi) = \beta_0 + \beta_i$
 
 Minimal Model: $ln(\mu_{ij}) = \lambda$
 
